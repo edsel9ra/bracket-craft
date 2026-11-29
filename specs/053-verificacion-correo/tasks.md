@@ -6,8 +6,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 
 ## Bloque A — backend y migración
 
-- [ ] **T1. Añadir estado de cuenta, enlaces privados y cola en la 071.** RF-002, RF-005, RF-011, RF-014; RNF-001, RNF-003
+- [x] **T1. Añadir estado de cuenta, enlaces privados y cola en la 071.** RF-002, RF-005, RF-011, RF-014; RNF-001, RNF-003
 - Hecho cuando: `sh -n infra/postgres/migrate.sh` y `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_071.py tests/test_migration_062.py` verifican esquemas limpio y 070→071, permisos/RLS, backfill sin inferencias, integridad y compatibilidad de la cola. Bases aisladas PostgreSQL 17, con URLs admin/aplicación al mismo destino.
+- Evidencia: 19 pruebas de migración aprobadas; PostgreSQL 17.12, volumen limpio 001→071 e incremental 070→071 con checksums anteriores intactos y reejecución sin cambios. Sintaxis del migrador, `MIGRATION_TARGET`, Ruff y Bandit sin fallos.
 
 - [ ] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py tests/test_auth_login.py` demuestra registro atómico y 409 sin encolado, lectura propia, reenvío sin destino seleccionable, intervalo/ventana/cupo concurrente, 429 con espera y 503 sin encolar.
