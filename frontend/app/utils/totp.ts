@@ -8,6 +8,22 @@ export interface AccountSession {
 
 export type FirstStep = AccountSession | { next: 'totp' };
 export type SecondFactorProof = { type: 'totp' | 'recovery'; code: string };
+export type FirstFactorProof = { type: 'password'; password: string } | { type: 'google' };
+export type ManagementAction = 'setup' | 'replacement' | 'regenerate' | 'disable';
+export interface SetupMaterial { manual_key: string; qr_image: string }
+export interface RecoveryCodes { recovery_codes: string[] }
+export interface TotpStatus {
+  active: boolean;
+  required: boolean;
+  setup_pending: boolean;
+  google_reauth_ready: boolean;
+}
+
+export function managementActions(status: Pick<TotpStatus, 'active' | 'required'> | null): ManagementAction[] {
+  if (!status) return [];
+  if (!status.active) return ['setup'];
+  return status.required ? ['replacement', 'regenerate'] : ['replacement', 'regenerate', 'disable'];
+}
 
 export async function completeFirstStep(response: FirstStep, adopt: (session: AccountSession) => Promise<void>) {
   if (!('next' in response)) await adopt(response);

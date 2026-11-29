@@ -3,10 +3,10 @@ import Button from '~/components/ui/Button.vue';
 import FormField from '~/components/ui/FormField.vue';
 import type { SecondFactorProof } from '~/utils/totp';
 
-defineProps<{ busy: boolean }>();
+const props = defineProps<{ busy: boolean; recoveryOnly?: boolean }>();
 const emit = defineEmits<{ verify: [proof: SecondFactorProof] }>();
 const { t } = useI18n();
-const recovery = shallowRef(false);
+const recovery = shallowRef(Boolean(props.recoveryOnly));
 const code = shallowRef('');
 const input = useTemplateRef<HTMLInputElement>('proofInput');
 const id = useId();
@@ -28,6 +28,7 @@ async function toggle() {
 
 <template>
   <form class="proof-form" :aria-busy="busy" @submit.prevent="submit">
+    <slot />
     <FormField :label="t(recovery ? 'totp.recoveryCode' : 'totp.code')" :for-id="id">
       <template #default="{ id: fieldId }">
         <input
@@ -38,7 +39,7 @@ async function toggle() {
       </template>
     </FormField>
     <Button type="submit" :busy="busy">{{ t('totp.verify') }}</Button>
-    <Button type="button" variant="secondary" :disabled="busy" @click="toggle">
+    <Button v-if="!recoveryOnly" type="button" variant="secondary" :disabled="busy" @click="toggle">
       {{ t(recovery ? 'totp.useAuthenticator' : 'totp.useRecovery') }}
     </Button>
   </form>
