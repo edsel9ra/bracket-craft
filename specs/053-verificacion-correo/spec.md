@@ -1,6 +1,6 @@
 # Spec 053 — Verificación del correo (F20)
 
-Estado: borrador, pendiente de aprobación expresa. DA-1–DA-4 resueltas el 2026-11-28 («Todas (a)»). Pedida por el usuario el 2026-11-28 («Empieza por F20»). Corresponde a F20 del bloque P4 de `docs/informe-funciones-adicionales.md`; la spec 013 dejó fuera la verificación por la plataforma del correo de las cuentas locales.
+Estado: aprobada el 2026-11-29 («Apruebo la spec 053.»). DA-1–DA-4 resueltas el 2026-11-28 («Todas (a)»). Pedida por el usuario el 2026-11-28 («Empieza por F20»). Corresponde a F20 del bloque P4 de `docs/informe-funciones-adicionales.md`; la spec 013 dejó fuera la verificación por la plataforma del correo de las cuentas locales.
 
 ## Decisiones del usuario (2026-11-28)
 

@@ -1,0 +1,39 @@
+# Tareas — Spec 053: Verificación del correo (F20)
+
+Estado: borrador, pendiente de aprobación. Spec aprobada el 2026-11-29 («Apruebo la spec 053.»).
+
+Orden: bloque A (migración y backend), después bloque B (cliente, E2E y documentación). No iniciar implementación sin aprobación expresa del plan y las tareas. Una tarea por vez; pruebas en rojo antes del cambio y en verde para cerrarla. Aplicar 071 en producción solo con ambos bloques listos y con el orden de despliegue del plan.
+
+## Bloque A — backend y migración
+
+- [ ] **T1. Añadir estado de cuenta, enlaces privados y cola en la 071.** RF-002, RF-005, RF-011, RF-014; RNF-001, RNF-003
+- Hecho cuando: `sh -n infra/postgres/migrate.sh` y `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_071.py tests/test_migration_062.py` verifican esquemas limpio y 070→071, permisos/RLS, backfill sin inferencias, integridad y compatibilidad de la cola. Bases aisladas PostgreSQL 17, con URLs admin/aplicación al mismo destino.
+
+- [ ] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
+- Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py tests/test_auth_login.py` demuestra registro atómico y 409 sin encolado, lectura propia, reenvío sin destino seleccionable, intervalo/ventana/cupo concurrente, 429 con espera y 503 sin encolar.
+
+- [ ] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
+- Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification_db.py tests/test_retention.py tests/test_password_recovery.py` verifica captura de correo con URL oficial, hash y caducidad e invalidación correctos, reintentos acotados, trabajos sustituidos o cuentas desactivadas/verificadas sin envío, purga y flujo inalterado de la 039.
+
+- [ ] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
+- Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py` comprueba POST protegido con CSRF, prueba ausente/caducada/reusada/ajena, concurrencia, límite por IP y enlace, y actualización atómica sin cambios de sesión, contraseña, membresía ni fuga de datos.
+
+- [ ] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
+- Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_google_auth.py tests/test_email_verification_db.py tests/test_invitations.py` prueba alta, acceso vinculado y vinculación explícita aceptados, correo distinto, no inferencia histórica ni vinculación por coincidencia, y alta por invitación pendiente.
+
+- [ ] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
+- Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q` cubre aviso pendiente retenido, habilitación después de confirmar, preferencia desactivada, bandeja sin cambios y ningún replay. Pasan `ruff check .`, `bandit -q -r app -ll`, `python -m compileall -q app` y CI del bloque A; no hay cambios en otros correos.
+
+## Bloque B — frontend, E2E y documentación
+
+- [ ] **T7. Mostrar estado y solicitud de enlace en la cuenta.** RF-004, RF-005, RF-009, RF-013; RNF-004
+- Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre cuenta pendiente/verificada, acceso sin organización, envío único, acuse, límite, error y mensajes ES/EN en ambos temas.
+
+- [ ] **T8. Ofrecer confirmación explícita desde el enlace.** RF-006–RF-009, RF-013; RNF-004
+- Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre fragmento retirado y solo en memoria, sin POST al abrir; sin sesión, cuenta incorrecta, expiración, éxito y error recuperable sin cerrar la sesión.
+
+- [ ] **T9. Verificar teclado, accesibilidad y contrato de navegador.** RF-004–RF-009, RF-013; RNF-004
+- Hecho cuando: `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/email-verification.spec.ts --project public --no-deps` en pila local pasa con fixtures ficticios, ES/EN, claro/oscuro, escritorio/390 px y axe. El proyecto se ejecuta también con `pnpm run e2e:test` en el arnés existente.
+
+- [ ] **T10. Documentar el flujo y verificar el despliegue.** RF-001–RF-014
+- Hecho cuando: README, manual, AGENTS, informe F20 y MEMORY documentan el acceso sin bloqueo, la prueba de Google, límites, canales de correo y orden 071/worker/API/frontend; `docker compose config -q` y `docker compose -f docker-compose.production.yml config -q` con su configuración, `cd frontend && pnpm run build` y los checks de CI aplicables quedan registrados junto con la evidencia por criterio.
