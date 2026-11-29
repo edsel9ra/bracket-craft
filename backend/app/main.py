@@ -48,7 +48,7 @@ from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
 from app.modules.totp.router import router as totp_router
-from app.modules.totp.service import TotpInvalid
+from app.modules.totp.service import TotpInvalid, TotpRequired
 from app.modules.invitations.errors import InvitationConflict, conflict_body
 from app.modules.invitations.router import router as invitations_router
 from app.modules.matches.errors import (
@@ -899,6 +899,7 @@ api.add_exception_handler(PublishedFormationMustBeUnpublished, _coded_exception_
 api.add_exception_handler(RosterSizeOutOfRange, _coded_exception_handler)
 api.add_exception_handler(OrganizationSlugTaken, _coded_exception_handler)
 api.add_exception_handler(TotpInvalid, _coded_exception_handler)
+api.add_exception_handler(TotpRequired, _coded_exception_handler)
 api.add_exception_handler(CrestError, _coded_exception_handler)
 api.add_exception_handler(RectificationConflict, _coded_exception_handler)
 api.add_exception_handler(RectificationSelfApproval, _coded_exception_handler)

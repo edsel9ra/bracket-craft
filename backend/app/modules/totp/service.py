@@ -2,6 +2,7 @@ import asyncio
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 import pyotp
@@ -24,6 +25,13 @@ class TotpInvalid(HTTPException):
 
     def __init__(self):
         super().__init__(status_code=401, detail="La prueba no es válida o ha caducado")
+
+
+class TotpRequired(HTTPException):
+    code = "TOTP_REQUIRED"
+
+    def __init__(self):
+        super().__init__(status_code=403, detail="El segundo factor es obligatorio para esta cuenta")
 
 
 def unavailable() -> HTTPException:
@@ -57,17 +65,21 @@ async def get_status(db: AsyncSession, user_id: UUID, session_id: UUID) -> TotpS
         return TotpStatus(**row)
 
 
+async def _verified_password_hash(db: AsyncSession, user_id: UUID, password: str | None) -> str | None:
+    if password is None:
+        return None
+    async with _account_transaction(db, user_id):
+        password_hash = (await db.execute(
+            text("SELECT password_hash FROM public.users WHERE id = :user_id AND is_active"), {"user_id": user_id}
+        )).scalar_one_or_none()
+    if password_hash is None or not await asyncio.to_thread(verify_password, password, password_hash):
+        raise TotpInvalid()
+    return password_hash
+
+
 async def start_setup(db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None) -> SetupMaterial:
     key = _encryption_key()
-    password_hash = None
-    if password is not None:
-        async with _account_transaction(db, user_id):
-            password_hash = (await db.execute(
-                text("SELECT password_hash FROM public.users WHERE id = :user_id AND is_active"), {"user_id": user_id}
-            )).scalar_one_or_none()
-        if password_hash is None or not await asyncio.to_thread(verify_password, password, password_hash):
-            raise TotpInvalid()
-
+    password_hash = await _verified_password_hash(db, user_id, password)
     secret = pyotp.random_base32()
     async with _account_transaction(db, user_id):
         email = (await db.execute(
@@ -81,11 +93,14 @@ async def start_setup(db: AsyncSession, user_id: UUID, session_id: UUID, passwor
     return SetupMaterial(manual_key=secret, qr_image=qr)
 
 
-async def confirm_setup(db: AsyncSession, user_id: UUID, session_id: UUID, code: str) -> list[str]:
+async def confirm_setup(
+    db: AsyncSession, user_id: UUID, session_id: UUID | None, code: str, *, digest: str | None = None,
+) -> list[str]:
     key = _encryption_key()
     async with _account_transaction(db, user_id):
         secret = (await db.execute(
-            text("SELECT public.lock_account_totp_setup(:session_id, :key)"), {"session_id": session_id, "key": key}
+            text("SELECT public.lock_account_totp_setup(:session_id, :digest, :key)"),
+            {"session_id": session_id, "digest": digest, "key": key},
         )).scalar_one()
         if secret is None:
             raise TotpInvalid()
@@ -94,8 +109,9 @@ async def confirm_setup(db: AsyncSession, user_id: UUID, session_id: UUID, code:
             raise TotpInvalid()
         codes = policy.generate_recovery_codes()
         activated = (await db.execute(
-            text("SELECT public.activate_account_totp(:session_id, :step, :digests)"),
-            {"session_id": session_id, "step": step, "digests": [policy.recovery_code_digest(c) for c in codes]},
+            text("SELECT public.activate_account_totp(:session_id, :digest, :step, :digests)"),
+            {"session_id": session_id, "digest": digest, "step": step,
+             "digests": [policy.recovery_code_digest(c) for c in codes]},
         )).scalar_one()
         if not activated:
             raise TotpInvalid()
@@ -155,10 +171,35 @@ async def login_valid(db: AsyncSession, digest: str) -> bool:
         )).scalar_one()
 
 
+async def replacement_target(db: AsyncSession, digest: str | None) -> UUID | None:
+    if digest is None:
+        return None
+    async with _account_transaction(db, None):
+        return (await db.execute(
+            text("SELECT public.totp_replacement_target(:digest)"), {"digest": digest}
+        )).scalar_one()
+
+
+async def replacement_valid(db: AsyncSession, digest: str) -> bool:
+    async with _account_transaction(db, None):
+        return (await db.execute(
+            text("SELECT public.totp_replacement_valid(:digest)"), {"digest": digest}
+        )).scalar_one()
+
+
+def _proof_params(proof: SecondFactorProof, factor) -> tuple[int | None, str | None]:
+    code = proof.code.get_secret_value()
+    if isinstance(proof, RecoveryProof):
+        return None, policy.recovery_code_digest(code)
+    step = policy.matching_step(factor["secret"], code, datetime.now(timezone.utc), factor["last_step"])
+    if step is None:
+        raise TotpInvalid()
+    return step, None
+
+
 async def verify_login(
     db: AsyncSession, user_id: UUID, digest: str, proof: SecondFactorProof,
 ) -> tuple[ChallengeSession, str]:
-    code = proof.code.get_secret_value()
     key = None if isinstance(proof, RecoveryProof) else _encryption_key()
     async with _account_transaction(db, user_id):
         factor = (await db.execute(
@@ -166,13 +207,7 @@ async def verify_login(
         )).mappings().one_or_none()
         if factor is None:
             raise TotpInvalid()
-        if isinstance(proof, RecoveryProof):
-            step, code_digest = None, policy.recovery_code_digest(code)
-        else:
-            step = policy.matching_step(factor["secret"], code, datetime.now(timezone.utc), factor["last_step"])
-            if step is None:
-                raise TotpInvalid()
-            code_digest = None
+        step, code_digest = _proof_params(proof, factor)
         completed = (await db.execute(
             text("SELECT public.finish_totp_login(:digest, :step, :code_digest)"),
             {"digest": digest, "step": step, "code_digest": code_digest},
@@ -193,6 +228,54 @@ async def verify_login(
     ), access_token
 
 
-async def cancel_login(db: AsyncSession, digest: str) -> None:
+async def cancel_challenge(db: AsyncSession, digest: str) -> None:
     async with _account_transaction(db, None):
-        await db.execute(text("SELECT public.cancel_totp_login(:digest)"), {"digest": digest})
+        await db.execute(text("SELECT public.cancel_totp_challenge(:digest)"), {"digest": digest})
+
+
+async def start_lost_replacement(db: AsyncSession, user_id: UUID, digest: str, code: str) -> tuple[SetupMaterial, str]:
+    key = _encryption_key()
+    secret = pyotp.random_base32()
+    token = secrets.token_urlsafe(32)
+    async with _account_transaction(db, user_id):
+        email = (await db.execute(
+            text("SELECT public.start_lost_totp_replacement(:login, :replacement, :code, :secret, :key, :ttl)"),
+            {"login": digest, "replacement": policy.challenge_digest(token), "code": policy.recovery_code_digest(code),
+             "secret": secret, "key": key, "ttl": policy.SETUP_TTL_SECONDS},
+        )).scalar_one()
+        if email is None:
+            raise TotpInvalid()
+        qr = await asyncio.to_thread(policy.setup_qr, secret, email)
+    return SetupMaterial(manual_key=secret, qr_image=qr), token
+
+
+async def manage_factor(
+    db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None, proof: SecondFactorProof,
+    action: Literal["replacement", "regenerate", "disable"],
+) -> SetupMaterial | list[str] | None:
+    password_hash = await _verified_password_hash(db, user_id, password)
+    secret = pyotp.random_base32() if action == "replacement" else None
+    key = _encryption_key() if secret is not None or not isinstance(proof, RecoveryProof) else None
+    codes = policy.generate_recovery_codes() if action == "regenerate" else None
+    async with _account_transaction(db, user_id):
+        factor = (await db.execute(
+            text("SELECT * FROM public.lock_account_totp_factor(:session_id, :key)"),
+            {"session_id": session_id, "key": None if isinstance(proof, RecoveryProof) else key},
+        )).mappings().one_or_none()
+        if factor is None:
+            raise TotpInvalid()
+        step, code_digest = _proof_params(proof, factor)
+        result = (await db.execute(
+            text("SELECT * FROM public.manage_account_totp(:session_id, :hash, :step, :code, :action, :secret, :key, :ttl, :digests)"),
+            {"session_id": session_id, "hash": password_hash, "step": step, "code": code_digest,
+             "action": action, "secret": secret, "key": key, "ttl": policy.SETUP_TTL_SECONDS,
+             "digests": [policy.recovery_code_digest(c) for c in codes] if codes is not None else None},
+        )).mappings().one_or_none()
+        if result is None:
+            raise TotpInvalid()
+        if result["outcome"] == "required":
+            raise TotpRequired()
+        if secret is not None:
+            qr = await asyncio.to_thread(policy.setup_qr, secret, result["email"])
+            return SetupMaterial(manual_key=secret, qr_image=qr)
+    return codes

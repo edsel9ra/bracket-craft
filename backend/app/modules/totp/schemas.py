@@ -60,7 +60,7 @@ class LoginPending(BaseModel):
 
 
 class ChallengeStatus(BaseModel):
-    step: Literal["verify"]
+    step: Literal["verify", "setup"]
 
 
 class TotpProof(BaseModel):
@@ -84,6 +84,19 @@ class ChallengeVerification(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     proof: SecondFactorProof
+
+
+class ManageFactorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first: FirstFactorProof
+    proof: SecondFactorProof
+
+
+class LostDeviceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    recovery_code: SecretStr
 
 
 class ChallengeSession(TokenResponse):

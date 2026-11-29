@@ -328,59 +328,97 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.lock_account_totp_setup(p_session UUID, p_key TEXT)
-RETURNS TEXT
+CREATE FUNCTION public.lock_account_totp_setup_row(p_session UUID, p_attempt TEXT)
+RETURNS public.account_totp_setups
 LANGUAGE plpgsql
-SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
-    v_user UUID := public.lock_account_totp_session(p_session);
-    v_secret BYTEA;
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_setup public.account_totp_setups;
 BEGIN
-    SELECT s.secret_encrypted INTO v_secret
+    IF (p_session IS NULL) = (p_attempt IS NULL) THEN
+        RETURN NULL;
+    END IF;
+    IF p_session IS NOT NULL THEN
+        IF public.lock_account_totp_session(p_session) IS NULL THEN
+            RETURN NULL;
+        END IF;
+    ELSE
+        PERFORM 1 FROM public.users WHERE id = v_user AND is_active FOR NO KEY UPDATE;
+        IF NOT FOUND THEN
+            RETURN NULL;
+        END IF;
+        PERFORM 1 FROM public.account_totp_attempts
+        WHERE token_digest = p_attempt AND user_id = v_user AND purpose = 'replacement'
+          AND expires_at > clock_timestamp()
+        FOR UPDATE;
+        IF NOT FOUND THEN
+            RETURN NULL;
+        END IF;
+    END IF;
+    SELECT s.* INTO v_setup
     FROM public.account_totp_setups s
     JOIN public.users u ON u.id = s.user_id
-    WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > clock_timestamp()
+    WHERE s.user_id = v_user AND (s.session_id = p_session OR s.attempt_digest = p_attempt)
+      AND s.expires_at > clock_timestamp()
       AND s.totp_generation = u.totp_generation
       AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
-      AND NOT EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user)
     FOR UPDATE OF s;
-    RETURN public.pgp_sym_decrypt(v_secret, p_key);
+    RETURN v_setup;
 END;
 $$;
 
-CREATE FUNCTION public.activate_account_totp(p_session UUID, p_step BIGINT, p_digests TEXT[])
+CREATE FUNCTION public.lock_account_totp_setup(p_session UUID, p_attempt TEXT, p_key TEXT)
+RETURNS TEXT
+LANGUAGE SQL
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT public.pgp_sym_decrypt(s.secret_encrypted, p_key)
+    FROM public.lock_account_totp_setup_row(p_session, p_attempt) s;
+$$;
+
+CREATE FUNCTION public.invalidate_totp_access(p_user UUID, p_now TIMESTAMPTZ)
+RETURNS VOID
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    UPDATE public.users SET totp_generation = totp_generation + 1 WHERE id = p_user;
+    DELETE FROM public.account_totp_setups WHERE user_id = p_user;
+    DELETE FROM public.account_totp_attempts WHERE user_id = p_user;
+    UPDATE public.user_sessions SET revoked_at = p_now WHERE user_id = p_user AND revoked_at IS NULL;
+END;
+$$;
+
+CREATE FUNCTION public.activate_account_totp(p_session UUID, p_attempt TEXT, p_step BIGINT, p_digests TEXT[])
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
 DECLARE
-    v_user UUID := public.lock_account_totp_session(p_session);
+    v_setup public.account_totp_setups := public.lock_account_totp_setup_row(p_session, p_attempt);
+    v_event TEXT;
     v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
-    IF p_step IS NULL OR p_step < 0 OR cardinality(p_digests) IS DISTINCT FROM 10 THEN
+    IF v_setup.user_id IS NULL OR p_step IS NULL OR p_step < 0 OR cardinality(p_digests) IS DISTINCT FROM 10 THEN
         RETURN FALSE;
     END IF;
+    v_event := CASE
+        WHEN p_attempt IS NOT NULL THEN 'totp_recovered'
+        WHEN EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_setup.user_id) THEN 'totp_replaced'
+        ELSE 'totp_activated'
+    END;
     INSERT INTO public.account_totp_factors (user_id, secret_encrypted, last_step)
-    SELECT s.user_id, s.secret_encrypted, p_step
-    FROM public.account_totp_setups s
-    JOIN public.users u ON u.id = s.user_id
-    WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > v_now
-      AND s.totp_generation = u.totp_generation
-      AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
-    ON CONFLICT (user_id) DO NOTHING;
-    IF NOT FOUND THEN
-        RETURN FALSE;
-    END IF;
+    VALUES (v_setup.user_id, v_setup.secret_encrypted, p_step)
+    ON CONFLICT (user_id) DO UPDATE SET secret_encrypted = EXCLUDED.secret_encrypted, last_step = EXCLUDED.last_step;
+    DELETE FROM public.account_totp_recovery_codes WHERE user_id = v_setup.user_id;
     INSERT INTO public.account_totp_recovery_codes (user_id, code_digest)
-    SELECT v_user, digest FROM unnest(p_digests) AS codes(digest);
-    UPDATE public.users SET totp_generation = totp_generation + 1 WHERE id = v_user;
-    DELETE FROM public.account_totp_setups WHERE user_id = v_user;
-    DELETE FROM public.account_totp_attempts WHERE user_id = v_user;
-    UPDATE public.user_sessions SET revoked_at = v_now WHERE user_id = v_user AND revoked_at IS NULL;
-    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_activated');
+    SELECT v_setup.user_id, digest FROM unnest(p_digests) AS codes(digest);
+    PERFORM public.invalidate_totp_access(v_setup.user_id, v_now);
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_setup.user_id, v_event);
     RETURN TRUE;
 END;
 $$;
@@ -398,14 +436,15 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.lock_account_totp_session(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.lock_account_totp_session(UUID), public.lock_account_totp_setup_row(UUID, TEXT),
+    public.invalidate_totp_access(UUID, TIMESTAMPTZ) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.account_totp_status(UUID),
     public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT),
-    public.lock_account_totp_setup(UUID, TEXT), public.activate_account_totp(UUID, BIGINT, TEXT[]),
+    public.lock_account_totp_setup(UUID, TEXT, TEXT), public.activate_account_totp(UUID, TEXT, BIGINT, TEXT[]),
     public.cancel_account_totp_setup(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.account_totp_status(UUID),
     public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT),
-    public.lock_account_totp_setup(UUID, TEXT), public.activate_account_totp(UUID, BIGINT, TEXT[]),
+    public.lock_account_totp_setup(UUID, TEXT, TEXT), public.activate_account_totp(UUID, TEXT, BIGINT, TEXT[]),
     public.cancel_account_totp_setup(UUID) TO bracket_app;
 
 CREATE FUNCTION public.start_local_totp_login(p_password_hash TEXT, p_digest TEXT, p_ttl INT)
@@ -568,6 +607,33 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION public.consume_totp_proof(p_user UUID, p_step BIGINT, p_code_digest TEXT, p_now TIMESTAMPTZ)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF (p_step IS NULL) = (p_code_digest IS NULL) THEN
+        RETURN FALSE;
+    END IF;
+    IF p_step IS NOT NULL THEN
+        UPDATE public.account_totp_factors
+        SET last_step = p_step
+        WHERE user_id = p_user AND last_step < p_step;
+    ELSE
+        UPDATE public.account_totp_recovery_codes SET used_at = p_now
+        WHERE user_id = p_user AND code_digest = p_code_digest AND used_at IS NULL;
+    END IF;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    IF p_code_digest IS NOT NULL THEN
+        INSERT INTO public.account_security_events (user_id, event_type) VALUES (p_user, 'totp_recovery_code_used');
+    END IF;
+    RETURN TRUE;
+END;
+$$;
+
 CREATE FUNCTION public.finish_totp_login(p_digest TEXT, p_step BIGINT, p_code_digest TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -577,26 +643,9 @@ AS $$
 DECLARE
     v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
 BEGIN
-    IF (p_step IS NULL) = (p_code_digest IS NULL) THEN
-        RETURN FALSE;
-    END IF;
     PERFORM 1 FROM public.lock_totp_login(p_digest, NULL);
-    IF NOT FOUND THEN
+    IF NOT FOUND OR NOT public.consume_totp_proof(v_user, p_step, p_code_digest, clock_timestamp()) THEN
         RETURN FALSE;
-    END IF;
-    IF p_step IS NOT NULL THEN
-        UPDATE public.account_totp_factors
-        SET last_step = p_step
-        WHERE user_id = v_user AND last_step < p_step;
-    ELSE
-        UPDATE public.account_totp_recovery_codes SET used_at = clock_timestamp()
-        WHERE user_id = v_user AND code_digest = p_code_digest AND used_at IS NULL;
-    END IF;
-    IF NOT FOUND THEN
-        RETURN FALSE;
-    END IF;
-    IF p_code_digest IS NOT NULL THEN
-        INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_recovery_code_used');
     END IF;
     UPDATE public.user_sessions SET revoked_at = clock_timestamp()
     WHERE id = (SELECT presented_session_id FROM public.account_totp_attempts WHERE token_digest = p_digest)
@@ -606,21 +655,195 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.cancel_totp_login(p_digest TEXT)
+CREATE FUNCTION public.cancel_totp_challenge(p_digest TEXT)
 RETURNS VOID
 LANGUAGE SQL
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
     DELETE FROM public.account_totp_attempts
-    WHERE token_digest = p_digest AND purpose = 'login';
+    WHERE token_digest = p_digest AND purpose IN ('login', 'replacement');
 $$;
+
+CREATE FUNCTION public.totp_replacement_target(p_digest TEXT)
+RETURNS UUID
+LANGUAGE SQL STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT user_id FROM public.account_totp_attempts
+    WHERE token_digest = p_digest AND purpose = 'replacement';
+$$;
+
+CREATE FUNCTION public.totp_replacement_valid(p_digest TEXT)
+RETURNS BOOLEAN
+LANGUAGE SQL STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.account_totp_attempts a
+        JOIN public.account_totp_setups s ON s.attempt_digest = a.token_digest AND s.user_id = a.user_id
+        JOIN public.users u ON u.id = a.user_id AND u.is_active
+        WHERE a.token_digest = p_digest AND a.purpose = 'replacement'
+          AND a.expires_at > statement_timestamp() AND s.expires_at > statement_timestamp()
+          AND s.totp_generation = u.totp_generation
+          AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
+    );
+$$;
+
+CREATE FUNCTION public.write_totp_replacement(
+    p_user UUID, p_session UUID, p_attempt TEXT, p_password_generation BIGINT, p_identity UUID,
+    p_generation BIGINT, p_secret TEXT, p_key TEXT, p_now TIMESTAMPTZ, p_expires TIMESTAMPTZ
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    DELETE FROM public.account_totp_attempts
+    WHERE user_id = p_user AND purpose = 'replacement' AND token_digest IS DISTINCT FROM p_attempt;
+    INSERT INTO public.account_totp_setups (
+        user_id, secret_encrypted, password_generation, google_identity_id, totp_generation,
+        session_id, attempt_digest, created_at, expires_at
+    ) VALUES (
+        p_user, public.pgp_sym_encrypt(p_secret, p_key), p_password_generation, p_identity, p_generation,
+        p_session, p_attempt, p_now, p_expires
+    ) ON CONFLICT (user_id) DO UPDATE SET
+        secret_encrypted = EXCLUDED.secret_encrypted,
+        password_generation = EXCLUDED.password_generation,
+        google_identity_id = EXCLUDED.google_identity_id,
+        totp_generation = EXCLUDED.totp_generation,
+        session_id = EXCLUDED.session_id,
+        attempt_digest = EXCLUDED.attempt_digest,
+        created_at = EXCLUDED.created_at,
+        expires_at = EXCLUDED.expires_at;
+END;
+$$;
+
+CREATE FUNCTION public.start_lost_totp_replacement(
+    p_login TEXT, p_replacement TEXT, p_code_digest TEXT, p_secret TEXT, p_key TEXT, p_ttl INT
+)
+RETURNS TEXT
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_login public.account_totp_attempts;
+    v_now TIMESTAMPTZ;
+    v_expires TIMESTAMPTZ;
+BEGIN
+    PERFORM 1 FROM public.lock_totp_login(p_login, NULL);
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    v_now := clock_timestamp();
+    v_expires := v_now + make_interval(secs => p_ttl);
+    SELECT * INTO v_login FROM public.account_totp_attempts WHERE token_digest = p_login AND expires_at > v_now;
+    IF NOT FOUND OR NOT public.consume_totp_proof(v_login.user_id, NULL, p_code_digest, v_now) THEN
+        RETURN NULL;
+    END IF;
+    DELETE FROM public.account_totp_attempts WHERE token_digest = p_login;
+    INSERT INTO public.account_totp_attempts (
+        token_digest, user_id, purpose, password_generation, google_identity_id, totp_generation,
+        created_at, expires_at
+    ) VALUES (
+        p_replacement, v_login.user_id, 'replacement', v_login.password_generation,
+        v_login.google_identity_id, v_login.totp_generation, v_now, v_expires
+    );
+    PERFORM public.write_totp_replacement(
+        v_login.user_id, NULL, p_replacement, v_login.password_generation, v_login.google_identity_id,
+        v_login.totp_generation, p_secret, p_key, v_now, v_expires
+    );
+    RETURN (SELECT email FROM public.users WHERE id = v_login.user_id);
+END;
+$$;
+
+CREATE FUNCTION public.lock_account_totp_factor(p_session UUID, p_key TEXT)
+RETURNS TABLE (secret TEXT, last_step BIGINT)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    RETURN QUERY SELECT public.pgp_sym_decrypt(f.secret_encrypted, p_key), f.last_step
+    FROM public.account_totp_factors f WHERE f.user_id = v_user FOR UPDATE;
+END;
+$$;
+
+CREATE FUNCTION public.manage_account_totp(
+    p_session UUID, p_hash TEXT, p_step BIGINT, p_code_digest TEXT, p_action TEXT,
+    p_secret TEXT, p_key TEXT, p_ttl INT, p_digests TEXT[]
+)
+RETURNS TABLE (outcome TEXT, email TEXT)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_account RECORD;
+    v_identity UUID;
+    v_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    IF p_action IS NULL OR p_action NOT IN ('replacement', 'regenerate', 'disable')
+       OR (p_action = 'regenerate' AND cardinality(p_digests) IS DISTINCT FROM 10) THEN
+        RETURN;
+    END IF;
+    SELECT u.email, u.password_generation, u.totp_generation INTO v_account
+    FROM public.users u JOIN public.account_totp_factors f ON u.id = f.user_id
+    WHERE u.id = v_user AND (p_hash IS NULL OR u.password_hash = p_hash);
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    IF p_hash IS NULL THEN
+        DELETE FROM public.account_totp_attempts
+        WHERE user_id = v_user AND session_id = p_session AND purpose = 'reauth'
+          AND totp_generation = v_account.totp_generation AND expires_at > v_now
+        RETURNING google_identity_id INTO v_identity;
+        IF v_identity IS NULL THEN
+            RETURN;
+        END IF;
+    END IF;
+    IF NOT public.consume_totp_proof(v_user, p_step, p_code_digest, v_now) THEN
+        RETURN;
+    END IF;
+    IF p_action = 'disable' THEN
+        IF (SELECT s.required FROM public.account_totp_status(p_session) s) IS DISTINCT FROM FALSE THEN
+            RETURN QUERY SELECT 'required'::TEXT, NULL::TEXT;
+            RETURN;
+        END IF;
+        DELETE FROM public.account_totp_factors WHERE user_id = v_user;
+        PERFORM public.invalidate_totp_access(v_user, v_now);
+        INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_disabled');
+    ELSIF p_action = 'regenerate' THEN
+        DELETE FROM public.account_totp_recovery_codes WHERE user_id = v_user;
+        INSERT INTO public.account_totp_recovery_codes (user_id, code_digest)
+        SELECT v_user, digest FROM unnest(p_digests) AS codes(digest);
+    ELSE
+        PERFORM public.write_totp_replacement(
+            v_user, p_session, NULL, CASE WHEN p_hash IS NOT NULL THEN v_account.password_generation END,
+            v_identity, v_account.totp_generation, p_secret, p_key, v_now, v_now + make_interval(secs => p_ttl)
+        );
+    END IF;
+    RETURN QUERY SELECT 'ok'::TEXT, v_account.email::TEXT;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.consume_totp_proof(UUID, BIGINT, TEXT, TIMESTAMPTZ),
+    public.write_totp_replacement(UUID, UUID, TEXT, BIGINT, UUID, BIGINT, TEXT, TEXT, TIMESTAMPTZ, TIMESTAMPTZ)
+    FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT),
     public.start_google_totp_login(TEXT, TEXT, INT, TEXT, UUID), public.record_google_totp_reauth(UUID, TEXT, TEXT, INT),
     public.totp_login_target(TEXT), public.totp_login_valid(TEXT), public.lock_totp_login(TEXT, TEXT),
-    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_login(TEXT) FROM PUBLIC;
+    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_challenge(TEXT),
+    public.totp_replacement_target(TEXT), public.totp_replacement_valid(TEXT),
+    public.start_lost_totp_replacement(TEXT, TEXT, TEXT, TEXT, TEXT, INT), public.lock_account_totp_factor(UUID, TEXT),
+    public.manage_account_totp(UUID, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, INT, TEXT[]) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT),
     public.start_google_totp_login(TEXT, TEXT, INT, TEXT, UUID), public.record_google_totp_reauth(UUID, TEXT, TEXT, INT),
     public.totp_login_target(TEXT), public.totp_login_valid(TEXT), public.lock_totp_login(TEXT, TEXT),
-    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_login(TEXT) TO bracket_app;
+    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_challenge(TEXT),
+    public.totp_replacement_target(TEXT), public.totp_replacement_valid(TEXT),
+    public.start_lost_totp_replacement(TEXT, TEXT, TEXT, TEXT, TEXT, INT), public.lock_account_totp_factor(UUID, TEXT),
+    public.manage_account_totp(UUID, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, INT, TEXT[]) TO bracket_app;
