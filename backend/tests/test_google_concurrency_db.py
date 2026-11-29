@@ -50,7 +50,7 @@ RACE_TIMEOUT_SECONDS = 30
 
 @pytest.fixture
 async def google_engine(database_admin_url):
-    """Throwaway database at init + 001…024 with a dedicated application role."""
+    """Throwaway database at init + 001…071 with a dedicated application role."""
 
     await ensure_application_role(database_admin_url)
     database = await create_database(database_admin_url)
@@ -60,7 +60,7 @@ async def google_engine(database_admin_url):
     engine = None
     try:
         await apply_init(admin)
-        await apply_migrations(admin, first=1, last=24)
+        await apply_migrations(admin, first=1, last=71)
         await admin.execute(
             f"""
             CREATE ROLE "{role_name}" LOGIN PASSWORD '{role_password}'

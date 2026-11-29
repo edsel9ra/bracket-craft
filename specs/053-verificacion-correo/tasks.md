@@ -6,23 +6,29 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 
 ## Bloque A — backend y migración
 
-- [ ] **T1. Añadir estado de cuenta, enlaces privados y cola en la 071.** RF-002, RF-005, RF-011, RF-014; RNF-001, RNF-003
+- [x] **T1. Añadir estado de cuenta, enlaces privados y cola en la 071.** RF-002, RF-005, RF-011, RF-014; RNF-001, RNF-003
 - Hecho cuando: `sh -n infra/postgres/migrate.sh` y `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_071.py tests/test_migration_062.py` verifican esquemas limpio y 070→071, permisos/RLS, backfill sin inferencias, integridad y compatibilidad de la cola. Bases aisladas PostgreSQL 17, con URLs admin/aplicación al mismo destino.
+- Evidencia: 19 pruebas de migración aprobadas; PostgreSQL 17.12, volumen limpio 001→071 e incremental 070→071 con checksums anteriores intactos y reejecución sin cambios. Sintaxis del migrador, `MIGRATION_TARGET`, Ruff y Bandit sin fallos.
 
-- [ ] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
+- [x] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py tests/test_auth_login.py` demuestra registro atómico y 409 sin encolado, lectura propia, reenvío sin destino seleccionable, intervalo/ventana/cupo concurrente, 429 con espera y 503 sin encolar.
+- Evidencia: 407 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 del bloque se verificó con el migrador desde un volumen limpio y desde 070, sin cambios en checksums previos.
 
-- [ ] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
+- [x] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification_db.py tests/test_retention.py tests/test_password_recovery.py` verifica captura de correo con URL oficial, hash y caducidad e invalidación correctos, reintentos acotados, trabajos sustituidos o cuentas desactivadas/verificadas sin envío, purga y flujo inalterado de la 039.
+- Evidencia: 218 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 se verificó desde un volumen limpio y desde 070, con reejecución sin cambios en el registro.
 
-- [ ] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
+- [x] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py` comprueba POST protegido con CSRF, prueba ausente/caducada/reusada/ajena, concurrencia, límite por IP y enlace, y actualización atómica sin cambios de sesión, contraseña, membresía ni fuga de datos.
+- Evidencia: 223 pruebas focalizadas y de regresión aprobadas (4 omitidas); dos confirmaciones concurrentes producen un solo 204 y conservan sesión, contraseña y membresías. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
-- [ ] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
+- [x] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_google_auth.py tests/test_email_verification_db.py tests/test_invitations.py` prueba alta, acceso vinculado y vinculación explícita aceptados, correo distinto, no inferencia histórica ni vinculación por coincidencia, y alta por invitación pendiente.
+- Evidencia: 424 pruebas focalizadas y de regresión aprobadas (4 omitidas), incluida la concurrencia de Google con la 071. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
-- [ ] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
+- [x] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q` cubre aviso pendiente retenido, habilitación después de confirmar, preferencia desactivada, bandeja sin cambios y ningún replay. Pasan `ruff check .`, `bandit -q -r app -ll`, `python -m compileall -q app` y CI del bloque A; no hay cambios en otros correos.
+- Evidencia: 34 pruebas focalizadas aprobadas; suite completa con PostgreSQL y Redis: 5370 aprobadas (4 omitidas). Ruff, Bandit, compilación, migrador limpio e incremental 070→071 y lint, typecheck y tests de frontend sin fallos.
 
 ## Bloque B — frontend, E2E y documentación
 

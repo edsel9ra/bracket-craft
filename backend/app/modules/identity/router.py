@@ -31,6 +31,7 @@ from app.core.security import (
     set_auth_cookie,
     verify_password,
 )
+from app.modules.email_verification.service import enqueue_initial
 from app.modules.identity.errors import (
     GOOGLE_ALREADY_LINKED,
     GOOGLE_CANCELLED,
@@ -247,6 +248,7 @@ async def register(
             )
             user_id = result.scalar_one()
             organization_id = await _create_organization(db, payload.organization_name, payload.organization_slug, user_id)
+            await enqueue_initial(db, user_id)
             access_token = await create_user_session(db, user_id)
     except IntegrityError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="El email o slug de organización ya existe") from exc

@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 import asyncpg
 import pytest
 
-from migration_helpers import apply_migration, throwaway_database
+from migration_helpers import apply_migration, apply_migrations, throwaway_database
 from test_migration_031 import MATCH, ORG, PLAYER_HOME_FIRST, SEED_SQL, TOURNAMENT, USER
 
 USER_B = "46000000-0000-4000-8000-000000000002"
@@ -418,6 +418,25 @@ async def email_event(db):
     rows = await claim(db, "claim_notification_email_events")
     assert len(rows) == 1
     return rows[0]["id"]
+
+
+async def test_071_withholds_email_already_queued_under_070(db):
+    await apply_migrations(db, first=68, last=70)
+    await set_preference(db, USER_B, "result_confirmed", "email", True)
+    notice = await record(db)
+    assert (USER_B, "email", "pending") in await recipients(db, notice)
+
+    await apply_migration(db, 71)
+
+    event = await email_event(db)
+    async with as_app(db):
+        assert await db.fetchval("SELECT notification_email_payload($1)", event) is None
+    assert (USER_B, "email", "withheld") in await recipients(db, notice)
+    assert (USER_B, "inbox", "pending") in await recipients(db, notice)
+    assert await db.fetchval("SELECT enabled FROM notification_preferences WHERE user_id = $1", USER_B)
+    assert not await db.fetchval("""
+        SELECT has_function_privilege('public', 'public.notification_email_payload(uuid)', 'EXECUTE')
+    """)
 
 
 async def test_email_payload_hides_player_and_delivery_is_single(db):

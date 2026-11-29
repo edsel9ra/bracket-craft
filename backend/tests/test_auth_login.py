@@ -180,6 +180,7 @@ async def test_registration_hashes_in_a_worker_before_opening_the_transaction(mo
     monkeypatch.setattr(identity_router, "enforce_rate_limit", AsyncMock())
     monkeypatch.setattr(identity_router, "hash_password", hash_in_worker)
     monkeypatch.setattr(identity_router, "_create_organization", AsyncMock(return_value=USER_ID))
+    monkeypatch.setattr(identity_router, "enqueue_initial", AsyncMock())
     monkeypatch.setattr(identity_router, "create_user_session", AsyncMock(return_value="session-token"))
     result = await identity_router.register(
         RegisterRequest(
@@ -190,6 +191,7 @@ async def test_registration_hashes_in_a_worker_before_opening_the_transaction(mo
     )
     assert result.user_id == str(USER_ID)
     assert database.execute.call_args.args[1]["password_hash"] == "hash-de-cuenta"
+    identity_router.enqueue_initial.assert_awaited_once_with(database, USER_ID)
 
 
 @pytest.mark.asyncio

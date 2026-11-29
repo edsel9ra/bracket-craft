@@ -104,6 +104,16 @@ async def send_notification_email(recipient: str, subject: str, body: str) -> No
     await _send_account_email(recipient, subject, body)
 
 
+async def send_email_verification_email(recipient: str, verification_url: str, expires_at: datetime) -> None:
+    await _send_account_email(
+        recipient,
+        "Confirma tu correo de Bracket Craft",
+        "Abre este enlace e inicia sesión para confirmar la dirección de correo de tu cuenta de Bracket Craft.\n\n"
+        f"El enlace es de un solo uso y caduca en 24 horas (hasta {expires_at.isoformat()}):\n{verification_url}\n\n"
+        "Si no lo pediste, ignora este mensaje.",
+    )
+
+
 async def send_password_reset_email(recipient: str, reset_url: str, expires_at: datetime) -> None:
     await _send_account_email(
         recipient,
