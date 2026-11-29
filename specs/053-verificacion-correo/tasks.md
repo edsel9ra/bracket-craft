@@ -48,6 +48,7 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - [x] **T10. Documentar el flujo y verificar el despliegue.** RF-001–RF-014
 - Hecho cuando: README, manual, AGENTS, informe F20 y MEMORY documentan el acceso sin bloqueo, la prueba de Google, límites, canales de correo y orden 071/worker/API/frontend; `docker compose config -q` y `docker compose -f docker-compose.production.yml config -q` con su configuración, `cd frontend && pnpm run build` y los checks de CI aplicables quedan registrados junto con la evidencia por criterio.
 - Evidencia de despliegue: Compose de desarrollo y merge de producción validados con configuración ficticia, incluido el contrato de variables. El build de las rutas de T7–T8 y la ejecución Chromium de T9 pasaron. No se ha realizado un despliegue ni se han usado OAuth o SMTP reales.
+- Aceptación (2026-11-29): el usuario aceptó la 053 («Acepto la 053»). Spec, plan y tareas en #146; bloque A en #147 y bloque B en #148, con CI 7/7 en `a76b735a`. La [E2E local con la pila real y SMTP de captura](https://github.com/edsel9ra/bracket-craft/pull/148#issuecomment-7257887834) no detectó defectos; no se probó Google real.
 
 | Criterio de la spec | Evidencia |
 |---|---|
