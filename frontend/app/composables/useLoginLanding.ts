@@ -1,17 +1,18 @@
-import { isTotpRequired, totpRedirect } from '~/utils/totp';
+import { isTotpRequired, totpDestination, totpRedirect } from '~/utils/totp';
 
 export function useLoginLanding() {
   const auth = useAuthStore();
   const { request } = useApi();
 
-  return async (destination: string, fallback: string | null = null) => {
-    if (auth.organizationId || destination.startsWith('/invitations/')) return destination;
-    const adminDestination = /^\/admin(?:[/?#]|$)/.test(destination) ? destination : '/admin';
+  return async (requested: unknown, fallback: string | null = null) => {
+    const destination = totpDestination(requested);
+    if (destination) return destination;
+    if (auth.organizationId) return '/workspace';
     try {
       await request('/platform/users?limit=1');
-      return adminDestination;
+      return '/admin';
     } catch (cause) {
-      return isTotpRequired(cause) ? totpRedirect('/account/totp', adminDestination) : fallback;
+      return isTotpRequired(cause) ? totpRedirect('/account/totp', '/admin') : fallback;
     }
   };
 }

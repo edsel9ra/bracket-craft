@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
-import { completeFirstStep, isTotpRequired, totpDestination, totpError } from '../app/utils/totp.ts';
+import { completeFirstStep, isTotpRequired, totpDestination, totpError, totpRedirect } from '../app/utils/totp.ts';
 import { safeInternalRedirect } from '../app/utils/navigation.ts';
 
 const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
+
+function createLoginLanding(auth: { organizationId: string | null }, request: () => Promise<unknown>) {
+  const source = read('composables/useLoginLanding.ts');
+  const initialize = runInNewContext(ts.transpile(source.replace(/^import .*\n/gm, '').replace('export function', 'function') + '\nuseLoginLanding'), {
+    useAuthStore: () => auth, useApi: () => ({ request }), isTotpRequired, totpRedirect, totpDestination,
+  });
+  return initialize() as (destination?: unknown, withoutOrganization?: string) => Promise<unknown>;
+}
 
 test('054 review: platform user without an organization reaches administration after TOTP', async () => {
   const source = read('pages/auth/totp.vue');
@@ -24,17 +32,22 @@ test('054 review: platform user without an organization reaches administration a
       fail: (error: unknown) => { throw error; },
     };
     const fn = runInNewContext(ts.transpile(verify + '\nverify'), globals) as (proof: object) => Promise<void>;
-    if (existsSync(new URL('../app/composables/useLoginLanding.ts', import.meta.url))) {
-      const composable = read('composables/useLoginLanding.ts');
-      const initialize = runInNewContext(ts.transpile(composable.replace(/^import .*\n/gm, '').replace('export function', 'function') + '\nuseLoginLanding'), {
-        useAuthStore: () => globals.auth, useApi: () => ({ request: globals.request }), isTotpRequired,
-      });
-      Object.assign(globals, { loginLanding: initialize() });
-    }
+    Object.assign(globals, { loginLanding: createLoginLanding(globals.auth, globals.request) });
     await fn({ type: 'totp', code: '000000' });
     assert.equal(routes.pop(), allowed ? '/admin' : '/organization');
   }
   assert.match(read('pages/login.vue'), /useLoginLanding\(\)/);
+});
+
+test('054 review: a platform user without an organization keeps a requested account page', async () => {
+  let probes = 0;
+  const landing = createLoginLanding({ organizationId: null }, async () => { probes++; });
+  const destination = '/account/email?notice=changed#settings';
+  assert.equal(await landing(destination), destination);
+  assert.equal(probes, 0);
+  assert.equal(await landing(undefined), '/admin');
+  assert.equal(await landing('//external.invalid'), '/admin');
+  assert.equal(probes, 2);
 });
 
 test('054: only a completed first step is adopted as a session', async () => {
@@ -50,10 +63,10 @@ test('054: only a completed first step is adopted as a session', async () => {
 });
 
 test('054: use the safe server destination first, with no challenge or login loops', () => {
-  assert.equal(totpDestination('/invitations/example', '/workspace', false), '/invitations/example');
-  assert.equal(totpDestination(null, '/workspace?q=one#anchor', true), '/workspace?q=one#anchor');
-  assert.equal(totpDestination('https://example.test', '//example.test', false), '/organization');
-  assert.equal(totpDestination('/auth/totp?redirect=/login', '/%6cogin', true), '/workspace');
+  assert.equal(totpDestination('/invitations/example', '/workspace'), '/invitations/example');
+  assert.equal(totpDestination(null, '/workspace?q=one#anchor'), '/workspace?q=one#anchor');
+  assert.equal(totpDestination('https://example.test', '//example.test'), '');
+  assert.equal(totpDestination('/auth/totp?redirect=/login', '/%6cogin'), '');
 });
 
 test('054: a challenge error is generic and the role guard only handles its exact 403', () => {

@@ -218,11 +218,7 @@ async def verify_login(
         organizations = (await db.execute(text("SELECT id, name FROM list_user_organizations()"))).mappings().all()
         ordered = ordered_organizations(organizations)
         organization_id = str(ordered[0]["id"]) if ordered else None
-        destination = None
-        if factor["google_login"]:
-            destination = validate_return_destination(factor["return_destination"]) or (
-                "/workspace" if organization_id else "/organization"
-            )
+        destination = validate_return_destination(factor["return_destination"]) if factor["google_login"] else None
         access_token = await create_user_session(db, user_id)
     return ChallengeSession(
         user_id=str(user_id), organization_id=organization_id, return_destination=destination,

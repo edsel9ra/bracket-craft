@@ -60,8 +60,8 @@ async function verify(proof: SecondFactorProof) {
     if (disposed) return;
     await auth.completeLogin(result);
     if (disposed) return;
-    const destination = totpDestination(result.return_destination, route.query.redirect, Boolean(auth.organizationId));
-    const landing = await loginLanding(destination, destination);
+    const destination = totpDestination(result.return_destination, route.query.redirect);
+    const landing = await loginLanding(destination, '/organization');
     if (!disposed && landing) await navigateTo(landing, { replace: true });
   } catch (cause) {
     await fail(cause);

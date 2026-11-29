@@ -3,8 +3,8 @@ import Button from '~/components/ui/Button.vue';
 import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
-import { safeInternalRedirect } from '~/utils/navigation';
 import { currentPasswordError, newPasswordError } from '~/utils/passwordRecovery';
+import { totpDestination } from '~/utils/totp';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -45,11 +45,7 @@ const queryError = computed(() => {
  * su destino por defecto (`/organization` sin organización, `/workspace` con
  * ella) en vez de forzar `/workspace`.
  */
-const googleRedirect = computed(() => {
-  const raw = route.query.redirect;
-  if (typeof raw !== 'string' || !raw) return null;
-  return safeInternalRedirect(raw, '') || null;
-});
+const requestedDestination = computed(() => totpDestination(route.query.redirect));
 
 // Spec 039: tras recuperar la contraseña se vuelve aquí con un aviso fijo.
 const passwordResetNotice = computed(() => route.query.notice === 'password-reset');
@@ -81,16 +77,12 @@ useHead(() => ({
   title: isRegister.value ? `${t('auth.newOrganization')} | Bracket Craft` : `${t('common.login')} | Bracket Craft`,
 }));
 
-const redirectPath = computed(() => {
-  return safeInternalRedirect(route.query.redirect, '/workspace');
-});
-
 async function startGoogle() {
   if (googlePending.value) return;
   googlePending.value = true;
   googleError.value = null;
   try {
-    const authorizationUrl = await auth.startGoogleAuthorization('login', googleRedirect.value);
+    const authorizationUrl = await auth.startGoogleAuthorization('login', requestedDestination.value || null);
     window.location.assign(authorizationUrl);
   } catch (cause) {
     googleError.value = t(googleErrorKey(failureCode(cause)));
@@ -114,7 +106,8 @@ async function submit() {
       const result = await auth.login(email.value, password.value);
       if ('next' in result) {
         password.value = '';
-        await navigateTo({ path: '/auth/totp', query: googleRedirect.value ? { redirect: googleRedirect.value } : {} });
+        const redirect = requestedDestination.value;
+        await navigateTo({ path: '/auth/totp', query: redirect ? { redirect } : {} });
         return;
       }
     }
@@ -122,7 +115,7 @@ async function submit() {
     return;
   }
 
-  const landing = await loginLanding(redirectPath.value);
+  const landing = await loginLanding(requestedDestination.value);
   if (landing) await navigateTo(landing);
   else auth.error = t('auth.noActiveOrganization');
 }

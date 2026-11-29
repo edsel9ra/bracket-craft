@@ -113,7 +113,7 @@ async def test_google_login_challenges_both_account_types_and_defers_revocation(
     )
     assert verified.status_code == 200
     assert verified.json()["user_id"] == user
-    assert verified.json()["return_destination"] == (destination if destination.startswith("/workspace") else "/organization")
+    assert verified.json()["return_destination"] == (destination if destination.startswith("/workspace") else None)
     assert get_settings().auth_cookie_name in verified.cookies
     assert await db.fetchval("SELECT revoked_at FROM user_sessions WHERE id = $1", SESSION_A) is not None
     assert await db.fetchval("SELECT revoked_at FROM user_sessions WHERE id = $1", SESSION_B) is None

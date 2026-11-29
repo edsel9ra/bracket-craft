@@ -47,8 +47,8 @@ export function totpRedirect(path: '/account/totp' | '/login', target: unknown) 
   return { path, query: redirect ? { redirect } : {} };
 }
 
-export function totpDestination(server: unknown, local: unknown, hasOrganization: boolean): string {
-  return totpReturnPath(server) || totpReturnPath(local) || (hasOrganization ? '/workspace' : '/organization');
+export function totpDestination(server: unknown, local?: unknown): string {
+  return totpReturnPath(server) || totpReturnPath(local);
 }
 
 export function totpError(cause: unknown) {
