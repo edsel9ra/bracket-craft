@@ -4,11 +4,10 @@ import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
 import { safeInternalRedirect } from '~/utils/navigation';
-import { isTotpRequired } from '~/utils/totp';
 
 const auth = useAuthStore();
 const route = useRoute();
-const { request } = useApi();
+const loginLanding = useLoginLanding();
 const { t } = useI18n();
 const isRegister = ref(route.query.mode === 'register');
 const email = ref('');
@@ -118,20 +117,9 @@ async function submit() {
     return;
   }
 
-  if (auth.organizationId || redirectPath.value.startsWith('/invitations/')) {
-    await navigateTo(redirectPath.value);
-  } else {
-    try {
-      await request('/platform/users?limit=1');
-      await navigateTo('/admin');
-    } catch (cause) {
-      if (isTotpRequired(cause)) {
-        await navigateTo('/account/totp');
-        return;
-      }
-      auth.error = t('auth.noActiveOrganization');
-    }
-  }
+  const landing = await loginLanding(redirectPath.value);
+  if (landing) await navigateTo(landing);
+  else auth.error = t('auth.noActiveOrganization');
 }
 </script>
 

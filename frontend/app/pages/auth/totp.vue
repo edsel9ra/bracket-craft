@@ -7,6 +7,8 @@ import Button from '~/components/ui/Button.vue';
 import { safeInternalRedirect } from '~/utils/navigation';
 import { totpDestination, totpError, type SecondFactorProof, type SetupMaterial } from '~/utils/totp';
 
+const loginLanding = useLoginLanding();
+
 const auth = useAuthStore();
 const route = useRoute();
 const api = useTotp();
@@ -58,7 +60,9 @@ async function verify(proof: SecondFactorProof) {
     if (disposed) return;
     await auth.completeLogin(result);
     if (disposed) return;
-    await navigateTo(totpDestination(result.return_destination, route.query.redirect, Boolean(auth.organizationId)), { replace: true });
+    const destination = totpDestination(result.return_destination, route.query.redirect, Boolean(auth.organizationId));
+    const landing = await loginLanding(destination, destination);
+    if (!disposed && landing) await navigateTo(landing, { replace: true });
   } catch (cause) {
     await fail(cause);
   } finally {
