@@ -233,7 +233,9 @@ async def test_lifespan_logs_the_database_configuration_once(monkeypatch):
     monkeypatch.setattr(main_module, "_revalidate_socket_sessions", fake_revalidate)
     monkeypatch.setattr(main_module, "validate_application_role", fake_validate)
     monkeypatch.setattr(main_module, "log_database_configuration", fake_log)
-    monkeypatch.setattr(main_module, "settings", SimpleNamespace(app_env="production"))
+    monkeypatch.setattr(
+        main_module, "settings", SimpleNamespace(app_env="production", validate_totp_api_key=lambda: None)
+    )
 
     async with main_module.lifespan(main_module.api):
         assert calls.count("log") == 1

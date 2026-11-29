@@ -6,9 +6,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Cada tarea comienza con las prue
 
 ## Bloque A — backend y migración
 
-- [ ] **T1. Añadir persistencia privada, auditoría, cifrado y configuración de la 072.** RF-001–RF-002, RF-011–RF-014; RNF-001, RNF-003.
+- [x] **T1. Añadir persistencia privada, auditoría, cifrado y configuración de la 072.** RF-001–RF-002, RF-011–RF-014; RNF-001, RNF-003.
   - Rojo → verde: 072 ausente, esquema/roles incompletos o arranque productivo sin clave aceptado → migración limpia e incremental con checksums, grants mínimos, cifrado y rechazo de clave ausente o insegura; la purga descarta solo pendientes caducados.
   - Hecho cuando: `sh -n infra/postgres/migrate.sh` y, en `backend`, `RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_072.py tests/test_totp_config.py`. Validar Compose de desarrollo y overlay de producción con el contrato de entorno de AGENTS.
+  - Evidencia: rojo `10 failed` sin 072 ni validación de clave; verde `135 passed` con las regresiones de 039, 053, configuración y retención. PostgreSQL 17.12: limpio 001→072 con 72 checksums, salto 071→072 y reejecución sin cambios en el historial previo. Conexión `bracket_app` restaurada. Ruff, Bandit, compilación, migrador y contrato Compose de ambos perfiles correctos. Sin dependencias nuevas.
 - [ ] **T2. Implementar motor TOTP, activación y configuración de cuenta.** RF-001–RF-002, RF-009, RF-011, RF-013–RF-014, RF-016; RNF-001–RNF-003.
   - Rojo → verde: vectores, 429/503, activación o revocación ausentes → QR y clave manual tras primera prueba, confirmación única, diez códigos, cancelación/caducidad sin activar y revocación de todas las sesiones. Validar que no se puede usar de nuevo el intervalo de confirmación ni obtener material en GET.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_totp_policy.py tests/test_totp_management.py tests/test_email_verification_db.py tests/test_request_schema_strictness.py` en `backend`.

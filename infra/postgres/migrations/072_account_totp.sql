@@ -1,0 +1,221 @@
+ALTER TABLE public.users
+    ADD COLUMN password_generation BIGINT NOT NULL DEFAULT 0 CHECK (password_generation >= 0),
+    ADD COLUMN totp_generation BIGINT NOT NULL DEFAULT 0 CHECK (totp_generation >= 0);
+
+CREATE TABLE public.account_totp_factors (
+    user_id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+    secret_encrypted BYTEA NOT NULL,
+    last_step BIGINT NOT NULL CHECK (last_step >= 0)
+);
+
+CREATE TABLE public.account_totp_attempts (
+    token_digest VARCHAR(64) PRIMARY KEY CHECK (token_digest ~ '^[0-9a-f]{64}$'),
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('login', 'reauth', 'replacement')),
+    password_generation BIGINT CHECK (password_generation >= 0),
+    google_identity_id UUID REFERENCES public.auth_identities(id) ON DELETE CASCADE,
+    totp_generation BIGINT NOT NULL CHECK (totp_generation >= 0),
+    session_id UUID REFERENCES public.user_sessions(id) ON DELETE CASCADE,
+    presented_session_id UUID REFERENCES public.user_sessions(id) ON DELETE SET NULL,
+    return_destination TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL CHECK (expires_at > created_at),
+    UNIQUE (token_digest, user_id),
+    CHECK ((password_generation IS NULL) <> (google_identity_id IS NULL)),
+    CHECK ((purpose = 'reauth') = (session_id IS NOT NULL))
+);
+
+CREATE INDEX idx_account_totp_attempts_user ON public.account_totp_attempts (user_id);
+CREATE INDEX idx_account_totp_attempts_expiry ON public.account_totp_attempts (expires_at);
+CREATE INDEX idx_account_totp_attempts_session ON public.account_totp_attempts (session_id);
+CREATE INDEX idx_account_totp_attempts_presented ON public.account_totp_attempts (presented_session_id);
+CREATE INDEX idx_account_totp_attempts_identity ON public.account_totp_attempts (google_identity_id);
+
+CREATE TABLE public.account_totp_setups (
+    user_id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+    secret_encrypted BYTEA NOT NULL,
+    password_generation BIGINT CHECK (password_generation >= 0),
+    google_identity_id UUID REFERENCES public.auth_identities(id) ON DELETE CASCADE,
+    totp_generation BIGINT NOT NULL CHECK (totp_generation >= 0),
+    session_id UUID REFERENCES public.user_sessions(id) ON DELETE CASCADE,
+    attempt_digest VARCHAR(64),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL CHECK (expires_at > created_at),
+    FOREIGN KEY (attempt_digest, user_id)
+        REFERENCES public.account_totp_attempts(token_digest, user_id) ON DELETE CASCADE,
+    CHECK ((session_id IS NULL) <> (attempt_digest IS NULL)),
+    CHECK ((password_generation IS NULL) <> (google_identity_id IS NULL))
+);
+
+CREATE INDEX idx_account_totp_setups_expiry ON public.account_totp_setups (expires_at);
+CREATE INDEX idx_account_totp_setups_session ON public.account_totp_setups (session_id);
+CREATE INDEX idx_account_totp_setups_identity ON public.account_totp_setups (google_identity_id);
+
+CREATE TABLE public.account_totp_recovery_codes (
+    user_id UUID NOT NULL REFERENCES public.account_totp_factors(user_id) ON DELETE CASCADE,
+    code_digest VARCHAR(64) NOT NULL CHECK (code_digest ~ '^[0-9a-f]{64}$'),
+    used_at TIMESTAMPTZ,
+    PRIMARY KEY (user_id, code_digest)
+);
+
+ALTER TABLE public.account_totp_factors ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_totp_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_totp_setups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_totp_recovery_codes ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON public.account_totp_factors, public.account_totp_attempts,
+    public.account_totp_setups, public.account_totp_recovery_codes FROM PUBLIC, bracket_app;
+
+ALTER TABLE public.account_security_events
+    DROP CONSTRAINT account_security_events_event_type_check,
+    ADD CONSTRAINT account_security_events_event_type_check CHECK (
+        event_type IN (
+            'password_reset', 'password_changed', 'totp_activated', 'totp_disabled',
+            'totp_replaced', 'totp_recovered', 'totp_recovery_code_used'
+        )
+    );
+
+CREATE OR REPLACE FUNCTION public.complete_password_reset(
+    p_token_hash TEXT,
+    p_current_hash TEXT,
+    p_new_hash TEXT
+)
+RETURNS UUID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_token_id UUID;
+    v_user_id UUID;
+BEGIN
+    IF p_new_hash IS NULL OR p_new_hash NOT LIKE '$argon2%' THEN
+        RAISE EXCEPTION 'invalid password hash';
+    END IF;
+    -- Orden de bloqueo usuario → enlace, el mismo que change_account_password
+    -- e issue_password_reset, para que dos operaciones simultáneas no se
+    -- bloqueen mutuamente.
+    SELECT t.user_id INTO v_user_id
+    FROM public.password_reset_tokens t
+    WHERE t.token_hash = p_token_hash;
+    IF v_user_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    PERFORM 1
+    FROM public.users u
+    WHERE u.id = v_user_id AND u.is_active = TRUE AND u.password_hash = p_current_hash
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    SELECT t.id INTO v_token_id
+    FROM public.password_reset_tokens t
+    WHERE t.token_hash = p_token_hash
+      AND t.used_at IS NULL AND t.invalidated_at IS NULL
+      AND t.expires_at > CURRENT_TIMESTAMP
+    FOR UPDATE;
+    IF v_token_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+
+    UPDATE public.users
+    SET password_hash = p_new_hash, password_generation = password_generation + 1
+    WHERE id = v_user_id;
+    UPDATE public.password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = v_token_id;
+    UPDATE public.password_reset_tokens
+    SET invalidated_at = CURRENT_TIMESTAMP
+    WHERE user_id = v_user_id AND id <> v_token_id AND used_at IS NULL AND invalidated_at IS NULL;
+    UPDATE public.user_sessions
+    SET revoked_at = CURRENT_TIMESTAMP
+    WHERE user_id = v_user_id AND revoked_at IS NULL;
+    INSERT INTO public.account_email_jobs (kind, user_id) VALUES ('password_changed_notice', v_user_id);
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user_id, 'password_reset');
+    RETURN v_user_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.change_account_password(
+    p_user_id UUID,
+    p_session_id UUID,
+    p_current_hash TEXT,
+    p_new_hash TEXT
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF p_new_hash IS NULL OR p_new_hash NOT LIKE '$argon2%' THEN
+        RAISE EXCEPTION 'invalid password hash';
+    END IF;
+    PERFORM 1
+    FROM public.users u
+    JOIN public.user_sessions s ON s.user_id = u.id
+    WHERE u.id = p_user_id AND u.is_active = TRUE AND u.password_hash = p_current_hash
+      AND s.id = p_session_id AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP
+    FOR UPDATE OF u;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    UPDATE public.users
+    SET password_hash = p_new_hash, password_generation = password_generation + 1
+    WHERE id = p_user_id;
+    UPDATE public.user_sessions
+    SET revoked_at = CURRENT_TIMESTAMP
+    WHERE user_id = p_user_id AND id <> p_session_id AND revoked_at IS NULL;
+    UPDATE public.password_reset_tokens
+    SET invalidated_at = CURRENT_TIMESTAMP
+    WHERE user_id = p_user_id AND used_at IS NULL AND invalidated_at IS NULL;
+    INSERT INTO public.account_email_jobs (kind, user_id) VALUES ('password_changed_notice', p_user_id);
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (p_user_id, 'password_changed');
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.purge_account_totp_pending(p_now TIMESTAMPTZ, p_limit INT)
+RETURNS INT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_setups_deleted INT;
+    v_attempts_deleted INT;
+BEGIN
+    IF p_now IS NULL OR p_limit IS NULL OR p_limit < 1 OR p_limit > 500 THEN
+        RAISE EXCEPTION 'invalid retention parameters';
+    END IF;
+
+    WITH candidates AS (
+        SELECT user_id
+        FROM public.account_totp_setups
+        WHERE expires_at <= p_now
+        ORDER BY expires_at
+        LIMIT p_limit FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.account_totp_setups s USING candidates c WHERE s.user_id = c.user_id;
+    GET DIAGNOSTICS v_setups_deleted = ROW_COUNT;
+
+    WITH candidates AS (
+        SELECT a.token_digest
+        FROM public.account_totp_attempts a
+        WHERE a.expires_at <= p_now
+          AND NOT EXISTS (
+              SELECT 1
+              FROM public.account_totp_setups s
+              WHERE s.user_id = a.user_id AND s.attempt_digest = a.token_digest
+          )
+        ORDER BY a.expires_at
+        LIMIT (p_limit - v_setups_deleted) FOR UPDATE OF a SKIP LOCKED
+    )
+    DELETE FROM public.account_totp_attempts a USING candidates c WHERE a.token_digest = c.token_digest;
+    GET DIAGNOSTICS v_attempts_deleted = ROW_COUNT;
+
+    RETURN v_setups_deleted + v_attempts_deleted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) TO bracket_app;

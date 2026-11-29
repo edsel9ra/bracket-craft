@@ -106,6 +106,7 @@ API_ENV = frozenset(
         "STORAGE_SECRET_KEY",
         "STORAGE_SIGNING_ENDPOINT_URL",
         "WEBHOOK_SECRET_KEY",
+        "TOTP_SECRET_KEY",
     }
 )
 

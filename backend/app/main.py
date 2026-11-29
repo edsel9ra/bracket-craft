@@ -701,6 +701,7 @@ async def _revalidate_socket_sessions():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     del app
+    settings.validate_totp_api_key()
     log_database_configuration()
     if settings.app_env.lower().strip() not in {"development", "dev", "local"}:
         await validate_application_role()

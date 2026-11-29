@@ -172,7 +172,11 @@ async def test_outbox_loop_does_not_wait_for_account_emails(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("batches,totals", [([(2, 3)], (2, 3)), ([(500, 0), (1, 500), (0, 4)], (501, 504))])
+@pytest.mark.parametrize("batches,totals", [
+    ([(2, 3, 0)], (2, 3)),
+    ([(500, 0, 0), (1, 500, 0), (0, 4, 0)], (501, 504)),
+    ([(0, 0, 500), (0, 0, 1)], (0, 0)),
+])
 async def test_purge_account_recovery_uses_seven_days_and_bounded_batches(monkeypatch, caplog, batches, totals):
     db = AsyncMock()
     db.__aenter__.return_value = db
@@ -188,7 +192,8 @@ async def test_purge_account_recovery_uses_seven_days_and_bounded_batches(monkey
     assert await retention.purge_account_recovery_once(NOW) == totals
     assert db.execute.await_count == len(batches)
     assert "purge_account_recovery_records" in str(db.execute.await_args.args[0])
-    assert db.execute.await_args.args[1] == {"cutoff": NOW - timedelta(days=7), "batch_limit": 500}
+    assert "purge_account_totp_pending" in str(db.execute.await_args.args[0])
+    assert db.execute.await_args.args[1] == {"cutoff": NOW - timedelta(days=7), "now": NOW, "batch_limit": 500}
     assert f"enlaces={totals[0]}, correos de cuenta={totals[1]}" in caplog.text
 
 

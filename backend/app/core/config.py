@@ -2,7 +2,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import unquote, urlparse
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.development_credentials import (
@@ -15,6 +15,7 @@ DEVELOPMENT_DATABASE_PASSWORD = "bracket_app_dev_password"
 DEVELOPMENT_JWT_SECRET = "replace-this-development-secret-with-at-least-32-characters"
 DEVELOPMENT_PLAYER_DATA_KEY = "replace-this-development-player-key-with-at-least-32-characters"
 DEVELOPMENT_WEBHOOK_SECRET_KEY = "replace-this-development-webhook-key-with-at-least-32-characters"
+DEVELOPMENT_TOTP_SECRET_KEY = "replace-this-development-totp-key-with-at-least-32-characters"
 DEVELOPMENT_INVITATION_TOKEN_KEY = "replace-this-development-invitation-key-with-at-least-32-characters"
 DEVELOPMENT_DATABASE_URL = (
     "postgresql+asyncpg://bracket_app:bracket_app_dev_password@localhost:5432/bracket_craft"
@@ -41,6 +42,7 @@ class Settings(BaseSettings):
     jwt_audience: str = "bracket-craft-web"
     player_data_key: str = Field(default=DEVELOPMENT_PLAYER_DATA_KEY, min_length=32)
     webhook_secret_key: str = Field(default=DEVELOPMENT_WEBHOOK_SECRET_KEY, min_length=32)
+    totp_secret_key: SecretStr | None = None
     invitation_token_key: str | None = Field(default=None, min_length=32)
     auth_cookie_name: str = "bc_access_token"
     auth_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
@@ -76,6 +78,21 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
     )
+
+    @field_validator("totp_secret_key", mode="before")
+    @classmethod
+    def normalize_totp_secret_key(cls, value: object) -> object:
+        return (value.strip() or None) if isinstance(value, str) else value
+
+    def validate_totp_api_key(self) -> None:
+        development = self.app_env.lower().strip() in DEVELOPMENT_ENVS
+        key = self.totp_secret_key.get_secret_value() if self.totp_secret_key is not None else None
+        if key is None and development:
+            return
+        if key is None or len(key) < 32 or (key == DEVELOPMENT_TOTP_SECRET_KEY and not development):
+            raise ValueError("TOTP_SECRET_KEY debe ser una clave de al menos 32 caracteres, sin usar el ejemplo en producción")
+        if key in {self.jwt_secret, self.player_data_key, self.webhook_secret_key, self.invitation_token_key}:
+            raise ValueError("TOTP_SECRET_KEY debe ser distinta de las demás claves de la aplicación")
 
     @field_validator(
         "google_audience",
