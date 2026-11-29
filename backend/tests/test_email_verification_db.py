@@ -2,6 +2,7 @@ import asyncio
 import base64
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -11,13 +12,14 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core import email as email_module, rate_limit
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.security import create_access_token
 from app.main import api
 from app.modules.identity import router as identity_router
 from app.workers import account_email, retention
 from db_helpers import application_database_url
 from migration_helpers import connect, throwaway_database
 from test_migration_056 import app
-from test_migration_062 import GOOGLE, INACTIVE, LOCAL, SEED_SQL, digest
+from test_migration_062 import GOOGLE, INACTIVE, LOCAL, SEED_SQL, SESSION_A, digest, issue
 from test_migration_071 import INSERT_LINK
 
 PATH = "/api/v1/auth/email-verification"
@@ -284,3 +286,74 @@ async def test_account_purge_removes_old_links_without_dropping_quota_or_touchin
     assert await retention.purge_account_recovery_once(now) == (1, 1)
     assert await db_071.fetchval("SELECT token_hash FROM account_email_verification_tokens") == digest("live")
     assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs") == 1
+
+
+async def test_confirmation_is_atomic_and_preserves_the_cookie_account_and_memberships(client, db_071, sessions, sent):
+    path = f"{PATH}/confirm"
+    assert (await client.post(path, json={"token": "unavailable"})).status_code == 401
+    payload = {
+        "email": "confirm@example.com", "password": "contraseña-de-prueba",
+        "full_name": "Confirm User", "organization_name": "Confirm Org", "organization_slug": "confirm-org",
+    }
+    assert (await client.post("/api/v1/auth/register", json=payload)).status_code == 201
+    assert await account_email.process_account_email_jobs(sessions) == 1
+    link = next(line for line in sent[0].get_content().splitlines() if line.startswith("https://"))
+    token = urlsplit(link).fragment
+    auth_cookie = get_settings().auth_cookie_name
+    cookie = client.cookies[auth_cookie]
+    sessions_before = await db_071.fetch("SELECT * FROM user_sessions ORDER BY id")
+    memberships_before = await db_071.fetch("SELECT * FROM organization_users ORDER BY id")
+    account = "SELECT id, email, password_hash FROM users WHERE email = $1"
+    user_before = await db_071.fetchrow(account, payload["email"])
+    assert memberships_before
+    other_session = create_access_token(UUID(LOCAL), UUID(SESSION_A))
+    foreign = await client.post(path, json={"token": token}, headers={"Authorization": f"Bearer {other_session}"})
+    assert foreign.status_code == 400 and foreign.json() == {"detail": "EMAIL_VERIFICATION_INVALID"}
+    assert (await client.get(PATH)).json() == {"verified": False}
+    async with app(db_071, user=LOCAL):
+        assert not await db_071.fetch("SELECT * FROM public.password_reset_target($1)", digest(token))
+    responses = await asyncio.gather(*(client.post(path, json={"token": token}) for _ in range(2)))
+    assert sorted(response.status_code for response in responses) == [204, 400]
+    success, rejected = sorted(responses, key=lambda response: response.status_code)
+    assert not success.content and "Set-Cookie" not in success.headers
+    assert client.cookies[auth_cookie] == cookie
+    assert rejected.json() == foreign.json()
+    assert token not in rejected.text
+    assert (await client.get(PATH)).json() == {"verified": True}
+    assert await db_071.fetch("SELECT * FROM user_sessions ORDER BY id") == sessions_before
+    assert await db_071.fetch("SELECT * FROM organization_users ORDER BY id") == memberships_before
+    assert await db_071.fetchrow(account, payload["email"]) == user_before
+    proof = await db_071.fetchrow("""
+        SELECT t.issued_at, t.used_at, t.expires_at, t.invalidated_at, u.email_verified_at, u.email_verification_source
+        FROM account_email_verification_tokens t JOIN users u ON u.id = t.user_id
+    """)
+    assert proof["issued_at"] <= proof["used_at"] == proof["email_verified_at"] < proof["expires_at"]
+    assert proof["invalidated_at"] is None and proof["email_verification_source"] == "verification_link"
+
+
+async def test_confirmation_rejects_unusable_proofs_without_writing(db_071):
+    now = datetime.now(UTC)
+    day = timedelta(hours=24)
+    insert = """
+        INSERT INTO account_email_verification_tokens
+            (user_id, email, token_hash, issued_at, expires_at, used_at, invalidated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+    """
+    await db_071.execute(insert, LOCAL, "Local@Example.test", digest("expired"), now - 2 * day, now - day, None, None)
+    await db_071.execute(insert, LOCAL, "Local@Example.test", digest("used"), now, now + day, now, None)
+    await db_071.execute(insert, LOCAL, "Local@Example.test", digest("superseded"), now, now + day, None, now)
+    await db_071.execute(insert, GOOGLE, "other@example.test", digest("changed"), now, now + day, None, None)
+    await db_071.execute(insert, INACTIVE, "inactive@example.test", digest("inactive"), now, now + day, None, None)
+    await issue(db_071, "local@example.test", "password-reset")
+    rows = await db_071.fetch("SELECT * FROM account_email_verification_tokens ORDER BY id")
+    verify = "SELECT public.confirm_account_email_verification($1)"
+    async with app(db_071, user=LOCAL):
+        for token in ("expired", "used", "superseded", "password-reset", "unknown"):
+            assert await db_071.fetchval(verify, digest(token)) is False
+    async with app(db_071, user=GOOGLE):
+        assert await db_071.fetchval(verify, digest("changed")) is False
+    async with app(db_071, user=INACTIVE):
+        assert await db_071.fetchval(verify, digest("inactive")) is False
+    assert await db_071.fetch("SELECT * FROM account_email_verification_tokens ORDER BY id") == rows
+    assert not await db_071.fetchval("SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL")
+    assert await db_071.fetchval("SELECT used_at FROM password_reset_tokens") is None

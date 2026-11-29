@@ -8,7 +8,8 @@ from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import get_current_user_id
 from app.modules.email_verification import service
-from app.modules.email_verification.schemas import EmailVerificationStatus
+from app.modules.email_verification.policy import verification_token_hash
+from app.modules.email_verification.schemas import EmailVerificationConfirmation, EmailVerificationStatus
 
 router = APIRouter(prefix="/auth/email-verification", tags=["identity"])
 
@@ -46,3 +47,22 @@ async def resend_verification(
             headers={"Retry-After": str(retry_after)},
         )
     return {}
+
+
+@router.post("/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_verification(
+    request: Request,
+    payload: EmailVerificationConfirmation | None = None,
+    user_id: UUID = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    token = payload.token.get_secret_value() if payload and payload.token else None
+    token_hash = verification_token_hash(token) if token else None
+    settings = get_settings()
+    await enforce_rate_limit(
+        request, "email-verification-confirm", settings.auth_login_rate_limit, 60,
+        connection_identifier=token_hash,
+    )
+    if token_hash is None or not await service.confirm(db, user_id, token_hash):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="EMAIL_VERIFICATION_INVALID")
+    return Response(status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"})

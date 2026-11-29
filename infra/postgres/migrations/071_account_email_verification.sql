@@ -354,4 +354,45 @@ GRANT EXECUTE ON FUNCTION
     public.finish_account_email_verification(UUID, INT, BOOLEAN)
 TO bracket_app;
 
+CREATE FUNCTION public.confirm_account_email_verification(p_token_hash TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user_id UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_email TEXT;
+    v_now TIMESTAMPTZ;
+BEGIN
+    SELECT email INTO v_email
+    FROM public.users
+    WHERE id = v_user_id AND is_active AND email_verified_at IS NULL
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    v_now := clock_timestamp();
+    UPDATE public.account_email_verification_tokens
+    SET used_at = v_now
+    WHERE user_id = v_user_id AND email = v_email AND token_hash = p_token_hash
+      AND used_at IS NULL AND invalidated_at IS NULL AND issued_at <= v_now AND v_now < expires_at;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+
+    UPDATE public.users
+    SET email_verified_at = v_now, email_verification_source = 'verification_link'
+    WHERE id = v_user_id;
+
+    UPDATE public.account_email_verification_tokens
+    SET invalidated_at = GREATEST(v_now, issued_at)
+    WHERE user_id = v_user_id AND used_at IS NULL AND invalidated_at IS NULL;
+    RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.confirm_account_email_verification(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.confirm_account_email_verification(TEXT) TO bracket_app;
+
 COMMIT;

@@ -18,8 +18,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification_db.py tests/test_retention.py tests/test_password_recovery.py` verifica captura de correo con URL oficial, hash y caducidad e invalidación correctos, reintentos acotados, trabajos sustituidos o cuentas desactivadas/verificadas sin envío, purga y flujo inalterado de la 039.
 - Evidencia: 218 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 se verificó desde un volumen limpio y desde 070, con reejecución sin cambios en el registro.
 
-- [ ] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
+- [x] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py` comprueba POST protegido con CSRF, prueba ausente/caducada/reusada/ajena, concurrencia, límite por IP y enlace, y actualización atómica sin cambios de sesión, contraseña, membresía ni fuga de datos.
+- Evidencia: 223 pruebas focalizadas y de regresión aprobadas (4 omitidas); dos confirmaciones concurrentes producen un solo 204 y conservan sesión, contraseña y membresías. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
 - [ ] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_google_auth.py tests/test_email_verification_db.py tests/test_invitations.py` prueba alta, acceso vinculado y vinculación explícita aceptados, correo distinto, no inferencia histórica ni vinculación por coincidencia, y alta por invitación pendiente.

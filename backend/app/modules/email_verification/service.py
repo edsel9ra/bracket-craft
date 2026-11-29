@@ -21,3 +21,12 @@ async def resend(db: AsyncSession, user_id: UUID) -> int | None:
     async with db.begin():
         await set_rls_context(db, None, user_id)
         return (await db.execute(text("SELECT public.resend_account_email_verification()"))).scalar_one()
+
+
+async def confirm(db: AsyncSession, user_id: UUID, token_hash: str) -> bool:
+    async with db.begin():
+        await set_rls_context(db, None, user_id)
+        return (await db.execute(
+            text("SELECT public.confirm_account_email_verification(:token_hash)"),
+            {"token_hash": token_hash},
+        )).scalar_one()
