@@ -7,7 +7,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -79,6 +79,9 @@ from app.modules.identity.schemas import (
     TokenResponse,
 )
 from app.modules.organizations.ordering import ordered_organizations
+from app.modules.totp.cookies import set_challenge_cookie
+from app.modules.totp.schemas import LoginPending
+from app.modules.totp.service import start_local_login
 
 
 router = APIRouter(prefix="/auth", tags=["identity"])
@@ -257,13 +260,13 @@ async def register(
     return TokenResponse(user_id=str(user_id), organization_id=str(organization_id))
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, responses={202: {"model": LoginPending}})
 async def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-) -> TokenResponse:
+) -> TokenResponse | Response:
     settings = get_settings()
     await enforce_rate_limit(
         request,
@@ -289,27 +292,22 @@ async def login(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
 
         await set_rls_context(db, None, user["id"])
-        organizations = await db.execute(
-            text("""
-                SELECT id, name
-                FROM list_user_organizations()
-            """),
-        )
-        ordered = ordered_organizations(organizations.mappings().all())
-        organization_id = ordered[0]["id"] if ordered else None
-        access_token = await create_user_session(db, user["id"])
-        # La FK de la sesión bloquea al usuario (KEY SHARE) hasta el commit, así
-        # que una recuperación o un cambio de contraseña posteriores verán y
-        # revocarán esta sesión. Si uno se confirmó durante la verificación
-        # Argon2, el hash ya no coincide y la sesión se descarta (spec 039, DA-2).
-        current = await db.execute(
-            text("SELECT password_hash FROM users WHERE id = :id AND is_active = TRUE"),
-            {"id": user["id"]},
-        )
-        current_row = current.mappings().one_or_none()
-        if current_row is None or current_row["password_hash"] != stored_hash:
+        valid, challenge = await start_local_login(db, stored_hash)
+        if not valid:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
+        if challenge is None:
+            organizations = await db.execute(text("SELECT id, name FROM list_user_organizations()"))
+            ordered = ordered_organizations(organizations.mappings().all())
+            organization_id = ordered[0]["id"] if ordered else None
+            access_token = await create_user_session(db, user["id"])
 
+    if challenge is not None:
+        result = JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED, content=LoginPending().model_dump(),
+            headers={"Cache-Control": "no-store"},
+        )
+        set_challenge_cookie(result, challenge)
+        return result
     set_auth_cookie(response, access_token)
     return TokenResponse(
         user_id=str(user["id"]),

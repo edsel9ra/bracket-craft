@@ -387,3 +387,142 @@ GRANT EXECUTE ON FUNCTION public.account_totp_status(UUID),
     public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT),
     public.lock_account_totp_setup(UUID, TEXT), public.activate_account_totp(UUID, BIGINT, TEXT[]),
     public.cancel_account_totp_setup(UUID) TO bracket_app;
+
+CREATE FUNCTION public.start_local_totp_login(p_password_hash TEXT, p_digest TEXT, p_ttl INT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_account RECORD;
+    v_now TIMESTAMPTZ;
+BEGIN
+    SELECT password_generation, totp_generation INTO v_account
+    FROM public.users
+    WHERE id = v_user AND is_active AND password_hash = p_password_hash
+    FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user) THEN
+        RETURN FALSE;
+    END IF;
+    v_now := clock_timestamp();
+    INSERT INTO public.account_totp_attempts (
+        token_digest, user_id, purpose, password_generation, totp_generation, created_at, expires_at
+    ) VALUES (
+        p_digest, v_user, 'login', v_account.password_generation, v_account.totp_generation,
+        v_now, v_now + make_interval(secs => p_ttl)
+    );
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.local_totp_login_target(p_digest TEXT)
+RETURNS UUID
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT user_id FROM public.account_totp_attempts
+    WHERE token_digest = p_digest AND purpose = 'login' AND password_generation IS NOT NULL;
+$$;
+
+CREATE FUNCTION public.local_totp_login_valid(p_digest TEXT)
+RETURNS BOOLEAN
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.account_totp_attempts a
+        JOIN public.users u ON u.id = a.user_id AND u.is_active AND u.password_hash IS NOT NULL
+        JOIN public.account_totp_factors f ON f.user_id = u.id
+        WHERE a.token_digest = p_digest AND a.purpose = 'login' AND a.expires_at > statement_timestamp()
+          AND a.password_generation = u.password_generation AND a.totp_generation = u.totp_generation
+    );
+$$;
+
+CREATE FUNCTION public.lock_local_totp_login(p_digest TEXT, p_key TEXT)
+RETURNS TABLE (secret TEXT, last_step BIGINT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+BEGIN
+    PERFORM 1 FROM public.users
+    WHERE id = v_user AND is_active AND password_hash IS NOT NULL
+    FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+    RETURN QUERY
+    SELECT public.pgp_sym_decrypt(f.secret_encrypted, p_key), f.last_step
+    FROM public.account_totp_attempts a
+    JOIN public.users u ON u.id = a.user_id
+    JOIN public.account_totp_factors f ON f.user_id = u.id
+    WHERE a.token_digest = p_digest AND a.user_id = v_user AND a.purpose = 'login'
+      AND a.expires_at > clock_timestamp()
+      AND a.password_generation = u.password_generation AND a.totp_generation = u.totp_generation
+    FOR UPDATE OF a, f;
+END;
+$$;
+
+CREATE FUNCTION public.finish_local_totp_login(p_digest TEXT, p_step BIGINT, p_code_digest TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+BEGIN
+    IF (p_step IS NULL) = (p_code_digest IS NULL) THEN
+        RETURN FALSE;
+    END IF;
+    PERFORM 1 FROM public.lock_local_totp_login(p_digest, NULL);
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    IF p_step IS NOT NULL THEN
+        UPDATE public.account_totp_factors
+        SET last_step = p_step
+        WHERE user_id = v_user AND last_step < p_step;
+    ELSE
+        UPDATE public.account_totp_recovery_codes SET used_at = clock_timestamp()
+        WHERE user_id = v_user AND code_digest = p_code_digest AND used_at IS NULL;
+    END IF;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    IF p_code_digest IS NOT NULL THEN
+        INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_recovery_code_used');
+    END IF;
+    DELETE FROM public.account_totp_attempts WHERE token_digest = p_digest AND user_id = v_user;
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.cancel_local_totp_login(p_digest TEXT)
+RETURNS VOID
+LANGUAGE SQL
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    DELETE FROM public.account_totp_attempts
+    WHERE token_digest = p_digest AND purpose = 'login' AND password_generation IS NOT NULL;
+$$;
+
+REVOKE ALL ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT), public.local_totp_login_target(TEXT),
+    public.local_totp_login_valid(TEXT), public.lock_local_totp_login(TEXT, TEXT),
+    public.finish_local_totp_login(TEXT, BIGINT, TEXT), public.cancel_local_totp_login(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT), public.local_totp_login_target(TEXT),
+    public.local_totp_login_valid(TEXT), public.lock_local_totp_login(TEXT, TEXT),
+    public.finish_local_totp_login(TEXT, BIGINT, TEXT), public.cancel_local_totp_login(TEXT) TO bracket_app;

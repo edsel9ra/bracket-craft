@@ -1,6 +1,8 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+
+from app.modules.identity.schemas import TokenResponse
 
 
 class PasswordProof(BaseModel):
@@ -42,3 +44,38 @@ class RecoveryCodes(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     recovery_codes: list[str]
+
+
+class LoginPending(BaseModel):
+    next: Literal["totp"] = "totp"
+
+
+class ChallengeStatus(BaseModel):
+    step: Literal["verify"]
+
+
+class TotpProof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["totp"]
+    code: SecretStr
+
+
+class RecoveryProof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["recovery"]
+    code: SecretStr
+
+
+SecondFactorProof = Annotated[TotpProof | RecoveryProof, Field(discriminator="type")]
+
+
+class ChallengeVerification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proof: SecondFactorProof
+
+
+class ChallengeSession(TokenResponse):
+    return_destination: str | None = None

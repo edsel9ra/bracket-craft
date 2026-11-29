@@ -52,6 +52,9 @@ class FakeResult:
     def one_or_none(self):
         return self.rows[0] if self.rows else None
 
+    def scalar_one(self):
+        return next(iter(self.rows[0].values()))
+
 
 class FakeDatabase:
     """Responde a la consulta del login y registra cualquier escritura."""
@@ -229,9 +232,12 @@ class PasswordChangedDuringLogin(FakeDatabase):
         if "FROM users" in sql:
             self.statements.append((sql, dict(params or {})))
             self.user_reads += 1
-            if self.user_reads == 2:
-                return FakeResult([{"password_hash": "$argon2id$nuevo"}])
             return FakeResult(self.rows)
+        if "start_local_totp_login" in sql:
+            self.statements.append((sql, dict(params or {})))
+            self.user_reads += 1
+            assert params["password_hash"] == "$argon2id$antiguo"
+            return FakeResult([{"started": None}])
         return await super().execute(statement, params, *args, **kwargs)
 
 
@@ -255,3 +261,4 @@ async def test_login_discards_the_session_if_the_password_changed_meanwhile(clie
     assert response.status_code == 401
     assert response.headers.get_list("set-cookie") == []
     assert database.user_reads == 2
+    assert not any("INSERT INTO user_sessions" in sql for sql, _ in database.statements)

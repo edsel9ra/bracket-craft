@@ -9,8 +9,13 @@ import qrcode
 from qrcode.image.svg import SvgPathImage
 
 INTERVAL_SECONDS = 30
+CHALLENGE_TTL_SECONDS = 300
 SETUP_TTL_SECONDS = 600
 RECOVERY_CODE_COUNT = 10
+
+
+def challenge_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def matching_step(secret: str, code: str, now: datetime, last_step: int | None) -> int | None:
