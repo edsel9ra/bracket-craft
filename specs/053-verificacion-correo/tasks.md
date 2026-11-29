@@ -1,6 +1,6 @@
 # Tareas — Spec 053: Verificación del correo (F20)
 
-Estado: borrador, pendiente de aprobación. Spec aprobada el 2026-11-29 («Apruebo la spec 053.»).
+Estado: aprobadas el 2026-11-29 («Apruebo el plan y las tareas. Empieza por T1»). Spec aprobada el 2026-11-29 («Apruebo la spec 053.»).
 
 Orden: bloque A (migración y backend), después bloque B (cliente, E2E y documentación). No iniciar implementación sin aprobación expresa del plan y las tareas. Una tarea por vez; pruebas en rojo antes del cambio y en verde para cerrarla. Aplicar 071 en producción solo con ambos bloques listos y con el orden de despliegue del plan.
 

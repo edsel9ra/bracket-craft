@@ -1,6 +1,6 @@
 # Plan — Spec 053: Verificación del correo (F20)
 
-Estado: borrador, pendiente de aprobación. Spec aprobada el 2026-11-29 («Apruebo la spec 053.»).
+Estado: aprobado el 2026-11-29 («Apruebo el plan y las tareas. Empieza por T1»). Spec aprobada el 2026-11-29 («Apruebo la spec 053.»).
 
 ## 1. Alcance y bloques
 
