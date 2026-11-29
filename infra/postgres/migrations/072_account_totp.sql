@@ -392,6 +392,51 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.platform_set_user_active(
+    p_target_user_id UUID,
+    p_is_active BOOLEAN
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_actor_id UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_old_active BOOLEAN;
+BEGIN
+    IF public.fn_platform_actor_role() <> 'platform_admin' THEN
+        RAISE EXCEPTION 'Permiso de plataforma requerido' USING ERRCODE = '42501';
+    END IF;
+    IF p_target_user_id = v_actor_id AND p_is_active = FALSE THEN
+        RAISE EXCEPTION 'No puedes desactivar tu propia cuenta administrativa' USING ERRCODE = '23514';
+    END IF;
+
+    SELECT is_active INTO v_old_active
+    FROM public.users
+    WHERE id = p_target_user_id
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    IF v_old_active IS NOT DISTINCT FROM p_is_active THEN
+        RETURN TRUE;
+    END IF;
+
+    UPDATE public.users SET is_active = p_is_active WHERE id = p_target_user_id;
+    IF p_is_active = FALSE THEN
+        PERFORM public.invalidate_totp_access(p_target_user_id, CURRENT_TIMESTAMP);
+    END IF;
+
+    INSERT INTO public.platform_audit_logs
+        (actor_user_id, action, target_type, target_id, payload)
+    VALUES
+        (v_actor_id, 'SET_USER_ACTIVE', 'users', p_target_user_id,
+         jsonb_build_object('before', v_old_active, 'after', p_is_active));
+    RETURN TRUE;
+END;
+$$;
+
 CREATE FUNCTION public.activate_account_totp(p_session UUID, p_attempt TEXT, p_step BIGINT, p_digests TEXT[])
 RETURNS BOOLEAN
 LANGUAGE plpgsql

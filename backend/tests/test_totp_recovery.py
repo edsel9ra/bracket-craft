@@ -1,6 +1,6 @@
 import asyncio
 from hashlib import sha256
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyotp
 import pytest
@@ -22,6 +22,33 @@ async def add_code(db):
 
 def authenticate(client):
     client.cookies.set(get_settings().auth_cookie_name, create_access_token(UUID(LOCAL), UUID(SESSION_A)))
+
+
+@pytest.mark.parametrize("purpose", ["login", "replacement"])
+async def test_reactivation_does_not_restore_pending_totp_attempt(account, purpose):
+    client, db, _ = account
+    actor = uuid4()
+    await db.execute("INSERT INTO users (id, email, full_name) VALUES ($1, 'activation-admin@example.test', 'Admin')", actor)
+    await db.execute("INSERT INTO platform_admins (user_id, role_code) VALUES ($1, 'platform_admin')", actor)
+    await pending(client)
+    if purpose == "replacement":
+        await add_code(db)
+        response = await client.post(f"{CHALLENGE}/replacement", json={"recovery_code": RECOVERY})
+        assert response.status_code == 201
+        path = f"{TOTP}/setup/confirm"
+        payload = {"code": pyotp.TOTP(response.json()["manual_key"]).now()}
+    else:
+        path, payload = f"{CHALLENGE}/verify", proof()
+    assert (await client.get(CHALLENGE)).status_code == 200
+    await db.execute("SELECT set_config('app.current_user_id', $1, false)", str(actor))
+    assert await db.fetchval("SELECT platform_set_user_active($1, false)", LOCAL)
+    assert (await client.get(CHALLENGE)).status_code == 401
+    assert await db.fetchval("SELECT platform_set_user_active($1, true)", LOCAL)
+    assert (await client.post(path, json=payload)).status_code == 401
+    assert (await client.get(CHALLENGE)).status_code == 401
+    assert await db.fetchval("SELECT count(*) FROM account_totp_factors WHERE user_id = $1", LOCAL) == 1
+    await pending(client)
+    assert (await client.get(CHALLENGE)).json() == {"step": "verify"}
 
 
 async def test_lost_device_recovery_consumes_once_and_has_ten_minutes_to_confirm(account):
