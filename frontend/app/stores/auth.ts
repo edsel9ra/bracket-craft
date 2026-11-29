@@ -4,12 +4,10 @@ import { useTournamentsStore } from './tournaments';
 import { isNotFound, isUnauthorized } from '~/utils/api';
 import { googleStartRequest, type GoogleFlow } from '~/utils/googleAuth';
 import { organizationHistoryEntry, selectActiveOrganization } from '~/utils/organizationSelection';
+import { completeFirstStep, isTotpRequired, type AccountSession, type FirstStep } from '~/utils/totp';
 import { normalizeOrganizationId } from '~/utils/validation';
 
-interface AuthResponse {
-  user_id: string;
-  organization_id: string | null;
-}
+type AuthResponse = AccountSession;
 
 const ORGANIZATION_HISTORY_KEY = 'bc_last_organization_id';
 
@@ -113,6 +111,11 @@ export const useAuthStore = defineStore('auth', () => {
     await loadOrganizations({ preferredOrganizationId: response.organization_id });
   }
 
+  async function completeLogin(response: AuthResponse) {
+    saveSession(response);
+    await loadOrganizations();
+  }
+
   function clearSession() {
     sessionVersion.value += 1;
     userId.value = null;
@@ -130,7 +133,14 @@ export const useAuthStore = defineStore('auth', () => {
     const selected = selectActiveOrganization(result, remembered);
     organizationId.value = selected?.id ?? null;
     if (selected) rememberActiveOrganization(selected.id);
-    if (organizationId.value) await loadAccess();
+    if (organizationId.value) {
+      try {
+        await loadAccess();
+      } catch (cause) {
+        if (!isTotpRequired(cause)) throw cause;
+        access.value = null;
+      }
+    }
     return result;
   }
 
@@ -151,13 +161,11 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true;
     error.value = null;
     try {
-      const response = await request<AuthResponse>('/auth/login', {
+      const response = await request<FirstStep>('/auth/login', {
         method: 'POST',
         body: { email, password },
       });
-      saveSession(response);
-      await loadOrganizations();
-      return response;
+      return await completeFirstStep(response, completeLogin);
     } catch (cause) {
       error.value = getFailureMessage(cause, t('auth.noLogin'), t('auth.invalidSlug'), errorMessage);
       throw cause;
@@ -299,5 +307,6 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     clearSession,
     adoptSession,
+    completeLogin,
   };
 });

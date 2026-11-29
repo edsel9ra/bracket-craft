@@ -2,6 +2,7 @@
 import ThemeSwitcher from '~/components/ThemeSwitcher.vue';
 import { isForbidden, isNotFound, isUnauthorized } from '~/utils/api';
 import { safeInternalRedirect } from '~/utils/navigation';
+import { isTotpRequired } from '~/utils/totp';
 import {
   matchIdFromPath,
   tournamentSectionForPath,
@@ -135,6 +136,10 @@ async function switchOrganization(event: Event) {
       await navigateTo('/workspace');
     }
   } catch (cause) {
+    if (isTotpRequired(cause)) {
+      await navigateTo('/account/totp');
+      return;
+    }
     if (isUnauthorized(cause) || isNotFound(cause)) {
       await auth.logout();
       await navigateTo({ path: '/login', query: { redirect: safeInternalRedirect(route.fullPath, '/workspace') } });
@@ -231,6 +236,7 @@ onMounted(() => {
               <NuxtLink to="/account/google" role="menuitem" @click="accountMenuOpen = false">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
+              <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
               <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
             </div>
           </div>
@@ -286,6 +292,7 @@ onMounted(() => {
               <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
+              <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
               <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
             </div>
             <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>

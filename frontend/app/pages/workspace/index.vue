@@ -11,6 +11,7 @@ import {
 } from '~/utils/realtimeReload';
 import { realtimeStatusLabelKey } from '~/utils/realtimeStatusLabel';
 import { buildTournamentDraftBody } from '~/utils/requestBodies';
+import { isTotpRequired } from '~/utils/totp';
 
 definePageMeta({ middleware: 'auth' });
 
@@ -76,6 +77,10 @@ function openCreateForm() {
 }
 
 async function redirectOnSessionFailure(cause: unknown): Promise<boolean> {
+  if (isTotpRequired(cause)) {
+    await navigateTo('/account/totp');
+    return true;
+  }
   if (isUnauthorized(cause) || isNotFound(cause)) {
     await auth.logout();
     await navigateTo({ path: '/login', query: { redirect: '/workspace' } });

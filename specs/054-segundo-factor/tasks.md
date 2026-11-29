@@ -34,9 +34,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Cada tarea comienza con las prue
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Añadir segundo paso de login local/Google y navegación protegida.** RF-003, RF-005–RF-010, RF-015; RNF-003–RNF-004.
+- [x] **T7. Añadir segundo paso de login local/Google y navegación protegida.** RF-003, RF-005–RF-010, RF-015; RNF-003–RNF-004.
   - Rojo → verde: el store trata el 202 como sesión o la navegación cae en un bucle → reto recuperable por cookie, cancelación y errores genéricos, sin poblar sesión antes de éxito, respetando destino seguro y guardas.
   - Hecho cuando: `pnpm test`, `pnpm run lint`, `pnpm run typecheck` y `pnpm run build` en `frontend`; pruebas de store, redirecciones, reto ausente y 401/429/503.
+  - Evidencia: rojo `ERR_MODULE_NOT_FOUND` (`utils/totp.ts`); verde `1324 passed, 0 failed, 1 skipped`; lint, typecheck y build salida 0. Google llega directamente a `/auth/totp` desde el backend; el puente normal sigue siendo solo para sesiones emitidas. Verificación visual pendiente de T9.
 - [ ] **T8. Añadir configuración de cuenta, pérdida y códigos de recuperación.** RF-001–RF-004, RF-011, RF-013, RF-015–RF-017; RNF-001, RNF-004.
   - Rojo → verde: no existe gestión ni alternativa al QR → formularios de configuración, sustitución y pérdida utilizables por teclado, códigos solo en la respuesta de emisión y limpieza de estado al cerrar sesión, con mensajes ES/EN y confirmaciones accesibles.
   - Hecho cuando: `pnpm test`, `pnpm run lint`, `pnpm run typecheck` y `pnpm run build` en `frontend`; incluir importaciones explícitas, tokens, error/caducidad y no persistencia.

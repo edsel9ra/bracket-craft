@@ -23,7 +23,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; detalle histórico en 
 - 036-partido-en-vivo CERRADA: T1–T84 en #80–#86; F1 aceptada por el usuario el 2026-11-15 («Acepto F1»). Sin despliegue productivo acreditado; rollback post-F1 no soportado (`docs/despliegue-partido-en-vivo.md`).
 
 ## Pendiente
-- Spec 054: siguiente T7 (segundo paso y navegación en frontend, bloque B).
+- Spec 054: T7 verde (1324 pruebas, 1 omitida; lint/typecheck/build), reto local/Google por cookie y navegación de rol sin cerrar sesión. Sigue T8 (gestión y recuperación).
 
 ## Historial de fases 036
 - F1: aprobaciones, migraciones 056–059, bloques A1–C1 (#79–#85), revisiones, resultados de CI y límites de verificación en `specs/036-partido-en-vivo/tasks.md` y git; el cierre aceptado consta en «Spec activa».

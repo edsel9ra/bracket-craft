@@ -4,6 +4,7 @@ import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
 import { safeInternalRedirect } from '~/utils/navigation';
+import { isTotpRequired } from '~/utils/totp';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -106,7 +107,12 @@ async function submit() {
         organization_slug: normalizeOrganizationSlug(organizationSlug.value),
       });
     } else {
-      await auth.login(email.value, password.value);
+      const result = await auth.login(email.value, password.value);
+      if ('next' in result) {
+        password.value = '';
+        await navigateTo({ path: '/auth/totp', query: googleRedirect.value ? { redirect: googleRedirect.value } : {} });
+        return;
+      }
     }
   } catch {
     return;
@@ -118,7 +124,11 @@ async function submit() {
     try {
       await request('/platform/users?limit=1');
       await navigateTo('/admin');
-    } catch {
+    } catch (cause) {
+      if (isTotpRequired(cause)) {
+        await navigateTo('/account/totp');
+        return;
+      }
       auth.error = t('auth.noActiveOrganization');
     }
   }
@@ -227,6 +237,9 @@ async function submit() {
          </Button>
          <Button v-if="needsOrganization" as="NuxtLink" variant="secondary" to="/account/email" class="button-secondary auth-secondary-action">
             {{ t('emailVerification.title') }}
+         </Button>
+         <Button v-if="needsOrganization" as="NuxtLink" variant="secondary" to="/account/totp" class="button-secondary auth-secondary-action">
+            {{ t('totp.account') }}
          </Button>
          <Button variant="secondary" class="button-secondary auth-secondary-action mode-toggle" type="button" @click="isRegister = !isRegister; auth.error = null">
             {{ isRegister ? t('auth.haveAccount') : t('auth.createNewAccount') }}

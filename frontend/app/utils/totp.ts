@@ -1,0 +1,46 @@
+import { getApiCode, getApiStatus } from './api.ts';
+import { safeInternalRedirect } from './navigation.ts';
+
+export interface AccountSession {
+  user_id: string;
+  organization_id: string | null;
+}
+
+export type FirstStep = AccountSession | { next: 'totp' };
+export type SecondFactorProof = { type: 'totp' | 'recovery'; code: string };
+
+export async function completeFirstStep(response: FirstStep, adopt: (session: AccountSession) => Promise<void>) {
+  if (!('next' in response)) await adopt(response);
+  return response;
+}
+
+export function isTotpRequired(cause: unknown): boolean {
+  return cause != null && getApiStatus(cause) === 403 && getApiCode(cause) === 'TOTP_REQUIRED';
+}
+
+export function totpDestination(server: unknown, local: unknown, hasOrganization: boolean): string {
+  for (const value of [server, local]) {
+    const target = safeInternalRedirect(value, '');
+    if (!target) continue;
+    const path = decodeURIComponent(new URL(target, 'https://bracket-craft.invalid').pathname)
+      .replace(/\/+$/, '').toLowerCase();
+    if (!['/login', '/auth/totp', '/auth/callback'].includes(path)) return target;
+  }
+  return hasOrganization ? '/workspace' : '/organization';
+}
+
+export function totpError(cause: unknown) {
+  const error = cause as { status?: number; statusCode?: number; response?: Response } | null;
+  switch (error?.statusCode ?? error?.status ?? error?.response?.status) {
+    case 401: return { key: 'totp.error.invalid' };
+    case 429: {
+      const value = error?.response?.headers.get('Retry-After');
+      const seconds = value && /^\d+$/.test(value) ? Number(value) : 0;
+      return Number.isSafeInteger(seconds) && seconds > 0
+        ? { key: 'totp.error.wait', params: { seconds } }
+        : { key: 'totp.error.limited' };
+    }
+    case 503: return { key: 'totp.error.unavailable' };
+    default: return { key: 'totp.error.unknown' };
+  }
+}
