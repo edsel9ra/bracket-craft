@@ -41,8 +41,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre fragmento retirado y solo en memoria, sin POST al abrir; sin sesión, cuenta incorrecta, expiración, éxito y error recuperable sin cerrar la sesión.
 - Evidencia: 1321 pruebas de frontend aprobadas (1 omitida), lint, typecheck y build sin fallos. La prueba de navegador por tema y tamaño se verifica en T9.
 
-- [ ] **T9. Verificar teclado, accesibilidad y contrato de navegador.** RF-004–RF-009, RF-013; RNF-004
+- [x] **T9. Verificar teclado, accesibilidad y contrato de navegador.** RF-004–RF-009, RF-013; RNF-004
 - Hecho cuando: `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/email-verification.spec.ts --project public --no-deps` en pila local pasa con fixtures ficticios, ES/EN, claro/oscuro, escritorio/390 px y axe. El proyecto se ejecuta también con `pnpm run e2e:test` en el arnés existente.
+- Evidencia: typecheck E2E y 6 pruebas Chromium aprobadas contra el build local, con teclado, ES/EN y 8 auditorías axe sin infracciones (dos rutas × dos temas × dos tamaños). El arnés compartido selecciona el spec en el proyecto `public`.
 
 - [ ] **T10. Documentar el flujo y verificar el despliegue.** RF-001–RF-014
 - Hecho cuando: README, manual, AGENTS, informe F20 y MEMORY documentan el acceso sin bloqueo, la prueba de Google, límites, canales de correo y orden 071/worker/API/frontend; `docker compose config -q` y `docker compose -f docker-compose.production.yml config -q` con su configuración, `cd frontend && pnpm run build` y los checks de CI aplicables quedan registrados junto con la evidencia por criterio.
