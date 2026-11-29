@@ -107,11 +107,14 @@ async def totp_status(
 @router.post("/setup", status_code=201)
 async def start_setup(
     payload: SetupRequest,
+    request: Request,
     user_id: UUID = Depends(get_current_user_id),
     session_id: UUID = Depends(get_session_id),
     db: AsyncSession = Depends(get_db),
 ) -> SetupMaterial:
     password = payload.first.password.get_secret_value() if isinstance(payload.first, PasswordProof) else None
+    if password is not None:
+        await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(user_id))
     return await service.start_setup(db, user_id, session_id, password)
 
 

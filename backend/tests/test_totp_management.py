@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 from datetime import datetime, timezone
+from unittest.mock import Mock
 from uuid import UUID
 
 import pyotp
@@ -15,6 +16,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import create_access_token, hash_password
 from app.main import api
+from app.modules.totp import service as totp_service
 from db_helpers import application_database_url
 from migration_helpers import throwaway_database
 from test_migration_062 import LOCAL, SEED_SQL, SESSION_A, SESSION_B, active_sessions
@@ -112,6 +114,21 @@ async def test_setup_material_once_and_one_atomic_activation(account):
     assert await db.fetchval("SELECT email_verified_at FROM users WHERE id = $1", LOCAL) is None
 
 
+async def test_password_setup_counts_toward_shared_rate_limit_before_hashing(account, monkeypatch):
+    client, _, limiter = account
+    verify = Mock(return_value=False)
+    monkeypatch.setattr(totp_service, "verify_password", verify)
+    for _ in range(5):
+        assert (await client.post(f"{PATH}/setup", json=FIRST)).status_code == 401
+    limited = await client.post(f"{PATH}/setup", json=FIRST)
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
+    assert limiter.key_count == 2
+    assert verify.call_count == 5
+    limiter.unavailable = True
+    assert (await client.post(f"{PATH}/setup", json=FIRST)).status_code == 503
+    assert verify.call_count == 5
+
+
 async def test_setup_cancel_expiry_and_rate_limit_fail_closed(account):
     client, db, limiter = account
     assert (await client.post(f"{PATH}/setup", json=FIRST)).status_code == 201
@@ -126,7 +143,7 @@ async def test_setup_cancel_expiry_and_rate_limit_fail_closed(account):
                                        expires_at = now() - interval '1 minute'
     """)
     assert not (await client.get(f"{PATH}/status")).json()["setup_pending"]
-    for _ in range(5):
+    for _ in range(3):
         response = await client.post(f"{PATH}/setup/confirm", json={"code": "invalid"})
         assert response.status_code == 401 and response.json()["code"] == "TOTP_INVALID"
     response = await client.post(f"{PATH}/setup/confirm", json={"code": "invalid"})
