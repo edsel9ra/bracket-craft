@@ -168,7 +168,7 @@ docker compose up --build
 
 ### Datos demo (solo desarrollo)
 
-El seed también crea `demo.approver@bracketcraft.dev` (administrador de la misma organización, contraseña ficticia `Demo1234!`) para la separación entre solicitante y aprobador de 033. No crear cuentas ni saltar RLS desde E2E.
+El seed también crea `demo.approver@bracketcraft.dev` (administrador de la misma organización, contraseña ficticia `Demo1234!`) para la separación entre solicitante y aprobador de 033. El E2E puede registrar un titular aislado mediante la API normal cuando el caso prueba precisamente su enrolamiento; no inyectar roles, factores ni saltar RLS para autenticar la demo.
 
 ```sh
 docker compose exec api python -m scripts.seed_demo
@@ -179,6 +179,8 @@ Es idempotente e imprime el `tournament_id`. Credenciales demo:
 - Email: `demo.owner@bracketcraft.dev`
 - Contraseña: `Demo1234!`
 - Organización: `Demo Federation` (`demo-federation`)
+
+La 054 activa TOTP para ambas cuentas mediante la configuración normal. El secreto Base32 de prueba es `IJZGCY3LMV2EG4TBMZ2EIZLWKRHVIUBB` (SHA-1, seis dígitos y 30 s); no es `TOTP_SECRET_KEY`, que debe estar configurada para ejecutar el seed. El seed y los códigos de ese secreto se rechazan fuera de `development`, `dev` y `local`. Reejecutar el seed conserva el factor existente; si difiere, avisa de que el E2E determinista requiere una base demo limpia. No resetear un factor existente. `workspaceSession.ts` completa `/auth/totp` y `totpCodes.ts` espera y reserva el siguiente intervalo por cuenta en `.auth/`; así el seed, el setup y otros logins no repiten un intervalo. Mantén trazas, capturas y vídeo de Playwright desactivados en esos flujos. Ver [despliegue 054](docs/despliegue-segundo-factor.md).
 
 ### Verificación rectificativa completa (033, criterios 1–9)
 
