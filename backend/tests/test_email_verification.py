@@ -8,7 +8,7 @@ from redis.exceptions import RedisError
 from app.core import rate_limit
 from app.core.database import get_db
 from app.core.security import get_current_user_id
-from app.main import api
+from app.main import allowed_origins, api
 from test_migration_062 import digest
 
 PATH = "/api/v1/auth/email-verification"
@@ -59,6 +59,20 @@ async def test_resend_ip_limit_fails_before_the_queue(http, unavailable):
     assert response.status_code == (503 if unavailable else 429)
     assert response.headers.get("Retry-After") == (None if unavailable else "3600")
     assert redis.eval.await_args.args[1] == 1
+    db.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(("action", "seconds"), [("resend", "3600"), ("confirm", "60")])
+async def test_rate_limit_exposes_retry_after_to_credentialed_browser(http, action, seconds):
+    client, headers, db, redis = http
+    origin = allowed_origins[0]
+    redis.eval.return_value = 1
+    response = await client.post(f"{PATH}/{action}", headers={**headers, "Origin": origin})
+    assert response.status_code == 429
+    assert response.headers["Access-Control-Allow-Origin"] == origin
+    assert response.headers["Access-Control-Allow-Credentials"] == "true"
+    assert response.headers["Retry-After"] == seconds
+    assert "retry-after" in response.headers.get("Access-Control-Expose-Headers", "").lower().split(", ")
     db.execute.assert_not_called()
 
 

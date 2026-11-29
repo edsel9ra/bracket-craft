@@ -225,6 +225,9 @@ async function submit() {
          <Button as="NuxtLink" variant="secondary" v-if="needsOrganization" to="/organization" class="button-secondary auth-secondary-action">
             {{ t('organization.create') }}
          </Button>
+         <Button v-if="needsOrganization" as="NuxtLink" variant="secondary" to="/account/email" class="button-secondary auth-secondary-action">
+            {{ t('emailVerification.title') }}
+         </Button>
          <Button variant="secondary" class="button-secondary auth-secondary-action mode-toggle" type="button" @click="isRegister = !isRegister; auth.error = null">
             {{ isRegister ? t('auth.haveAccount') : t('auth.createNewAccount') }}
          </Button>

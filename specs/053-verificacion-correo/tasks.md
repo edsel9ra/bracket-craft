@@ -32,8 +32,10 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Mostrar estado y solicitud de enlace en la cuenta.** RF-004, RF-005, RF-009, RF-013; RNF-004
+- [x] **T7. Mostrar estado y solicitud de enlace en la cuenta.** RF-004, RF-005, RF-009, RF-013; RNF-004
+- Ajuste aprobado: exponer `Retry-After` mediante CORS con credenciales para mostrar la espera real del 429 entre orígenes; probar con `Origin` sin cambiar el contrato anónimo de la 051.
 - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre cuenta pendiente/verificada, acceso sin organización, envío único, acuse, límite, error y mensajes ES/EN en ambos temas.
+- Evidencia: 1319 pruebas de frontend aprobadas (1 omitida), lint, typecheck y build sin fallos; 70 pruebas focalizadas de verificación, CORS y API pública aprobadas con PostgreSQL. Referencia OpenAPI 051 intacta.
 
 - [ ] **T8. Ofrecer confirmación explícita desde el enlace.** RF-006–RF-009, RF-013; RNF-004
 - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre fragmento retirado y solo en memoria, sin POST al abrir; sin sesión, cuenta incorrecta, expiración, éxito y error recuperable sin cerrar la sesión.
