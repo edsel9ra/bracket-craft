@@ -94,6 +94,43 @@ async def test_071_account_data_remains_private(db_071):
                 await db_071.fetch(statement)
 
 
+async def test_071_account_functions_are_scoped_and_not_public(db_071):
+    for signature in (
+        "account_email_verification_status()",
+        "enqueue_initial_account_email_verification()",
+        "resend_account_email_verification()",
+    ):
+        grant, public, config = await db_071.fetchrow("""
+            SELECT has_function_privilege('bracket_app', oid, 'EXECUTE'),
+                   has_function_privilege('public', oid, 'EXECUTE'), proconfig
+            FROM pg_proc WHERE oid = $1::text::regprocedure
+        """, f"public.{signature}")
+        assert grant and not public and config == ["search_path=pg_catalog, public"]
+
+    async with db_071.transaction():
+        await db_071.execute("SET LOCAL ROLE bracket_app")
+        assert await db_071.fetchval("SELECT public.account_email_verification_status()") is None
+        assert await db_071.fetchval("SELECT public.resend_account_email_verification()") is None
+    assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs") == 0
+
+
+async def test_071_retry_after_uses_exact_boundaries_and_rounds_up(db_071):
+    query = "SELECT public.account_email_verification_retry_after($1::timestamptz[], $2)"
+    recent = ISSUED - timedelta(minutes=5)
+    day = ISSUED - timedelta(hours=24)
+    almost = timedelta(microseconds=1)
+    samples = [
+        ([], 0),
+        ([recent], 0),
+        ([recent + almost], 1),
+        ([day, ISSUED - timedelta(hours=2), recent], 0),
+        ([day + almost, ISSUED - timedelta(hours=2), recent], 1),
+        ([ISSUED - timedelta(hours=23), ISSUED - timedelta(hours=2), ISSUED], 3600),
+    ]
+    for times, expected in samples:
+        assert await db_071.fetchval(query, times, ISSUED) == expected
+
+
 async def test_071_verification_metadata_requires_a_pair_and_known_source(db_071):
     update = "UPDATE users SET email_verified_at = $1, email_verification_source = $2 WHERE id = $3"
     for date, source in ((None, "google"), (ISSUED, None), (ISSUED, "invitation")):

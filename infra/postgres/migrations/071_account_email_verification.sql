@@ -60,4 +60,113 @@ CREATE INDEX idx_account_email_verification_jobs_user_kind_date
     ON public.account_email_jobs (user_id, kind, created_at DESC)
     WHERE kind IN ('email_verification_initial', 'email_verification_resend');
 
+CREATE FUNCTION public.account_email_verification_status()
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT email_verified_at IS NOT NULL
+    FROM public.users
+    WHERE id = NULLIF(current_setting('app.current_user_id', true), '')::UUID AND is_active;
+$$;
+
+CREATE FUNCTION public.account_email_verification_retry_after(p_requests TIMESTAMPTZ[], p_now TIMESTAMPTZ)
+RETURNS INTEGER
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog, public
+AS $$
+    SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM (
+        GREATEST(max(requested_at) + INTERVAL '5 minutes',
+                 CASE WHEN count(*) >= 3 THEN min(requested_at) + INTERVAL '24 hours' END) - p_now
+    )))::INTEGER)
+    FROM unnest(p_requests) AS requests(requested_at)
+    WHERE requested_at > p_now - INTERVAL '24 hours' AND requested_at <= p_now;
+$$;
+
+CREATE FUNCTION public.enqueue_account_email_verification(p_resend BOOLEAN)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user_id UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_account RECORD;
+    v_now TIMESTAMPTZ;
+    v_requests TIMESTAMPTZ[];
+    v_retry INTEGER;
+BEGIN
+    SELECT email, email_verified_at, password_hash IS NOT NULL AS has_password
+    INTO v_account
+    FROM public.users
+    WHERE id = v_user_id AND is_active
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    IF v_account.email_verified_at IS NOT NULL THEN
+        RETURN 0;
+    END IF;
+
+    v_now := clock_timestamp();
+    IF p_resend THEN
+        SELECT ARRAY(
+            SELECT created_at FROM public.account_email_jobs
+            WHERE user_id = v_user_id AND kind = 'email_verification_resend'
+            ORDER BY created_at DESC
+            LIMIT 3
+        ) INTO v_requests;
+        v_retry := public.account_email_verification_retry_after(v_requests, v_now);
+        IF v_retry > 0 THEN
+            RETURN v_retry;
+        END IF;
+        UPDATE public.account_email_jobs
+        SET superseded_at = v_now
+        WHERE user_id = v_user_id AND kind IN ('email_verification_initial', 'email_verification_resend')
+          AND status IN ('pending', 'processing') AND superseded_at IS NULL;
+    ELSIF NOT v_account.has_password OR EXISTS (
+        SELECT 1 FROM public.account_email_jobs
+        WHERE user_id = v_user_id AND kind IN ('email_verification_initial', 'email_verification_resend')
+    ) THEN
+        RETURN 0;
+    END IF;
+
+    INSERT INTO public.account_email_jobs (kind, user_id, email, created_at, available_at)
+    VALUES (CASE WHEN p_resend THEN 'email_verification_resend' ELSE 'email_verification_initial' END,
+            v_user_id, v_account.email, v_now, v_now);
+    RETURN 0;
+END;
+$$;
+
+CREATE FUNCTION public.enqueue_initial_account_email_verification()
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    PERFORM public.enqueue_account_email_verification(FALSE);
+END;
+$$;
+
+CREATE FUNCTION public.resend_account_email_verification()
+RETURNS INTEGER
+LANGUAGE sql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT public.enqueue_account_email_verification(TRUE);
+$$;
+
+REVOKE ALL ON FUNCTION
+    public.enqueue_account_email_verification(BOOLEAN),
+    public.account_email_verification_retry_after(TIMESTAMPTZ[], TIMESTAMPTZ),
+    public.account_email_verification_status(),
+    public.enqueue_initial_account_email_verification(),
+    public.resend_account_email_verification()
+FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION
+    public.account_email_verification_status(),
+    public.enqueue_initial_account_email_verification(),
+    public.resend_account_email_verification()
+TO bracket_app;
+
 COMMIT;

@@ -10,8 +10,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `sh -n infra/postgres/migrate.sh` y `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_071.py tests/test_migration_062.py` verifican esquemas limpio y 070→071, permisos/RLS, backfill sin inferencias, integridad y compatibilidad de la cola. Bases aisladas PostgreSQL 17, con URLs admin/aplicación al mismo destino.
 - Evidencia: 19 pruebas de migración aprobadas; PostgreSQL 17.12, volumen limpio 001→071 e incremental 070→071 con checksums anteriores intactos y reejecución sin cambios. Sintaxis del migrador, `MIGRATION_TARGET`, Ruff y Bandit sin fallos.
 
-- [ ] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
+- [x] **T2. Implementar estado, primer encolado y cuota de reenvío.** RF-001, RF-004, RF-005, RF-009; RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py tests/test_auth_login.py` demuestra registro atómico y 409 sin encolado, lectura propia, reenvío sin destino seleccionable, intervalo/ventana/cupo concurrente, 429 con espera y 503 sin encolar.
+- Evidencia: 407 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 del bloque se verificó con el migrador desde un volumen limpio y desde 070, sin cambios en checksums previos.
 
 - [ ] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification_db.py tests/test_retention.py tests/test_password_recovery.py` verifica captura de correo con URL oficial, hash y caducidad e invalidación correctos, reintentos acotados, trabajos sustituidos o cuentas desactivadas/verificadas sin envío, purga y flujo inalterado de la 039.

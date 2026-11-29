@@ -1,0 +1,23 @@
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import set_rls_context
+
+
+async def enqueue_initial(db: AsyncSession, user_id: UUID) -> None:
+    await set_rls_context(db, None, user_id)
+    await db.execute(text("SELECT public.enqueue_initial_account_email_verification()"))
+
+
+async def get_status(db: AsyncSession, user_id: UUID) -> bool | None:
+    async with db.begin():
+        await set_rls_context(db, None, user_id)
+        return (await db.execute(text("SELECT public.account_email_verification_status()"))).scalar_one()
+
+
+async def resend(db: AsyncSession, user_id: UUID) -> int | None:
+    async with db.begin():
+        await set_rls_context(db, None, user_id)
+        return (await db.execute(text("SELECT public.resend_account_email_verification()"))).scalar_one()
