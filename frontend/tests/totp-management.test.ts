@@ -32,3 +32,21 @@ test('054: logout or a session change invalidates in-flight account material', (
   assert.match(source, /onBeforeUnmount\(clear\)/);
   assert.match(source, /if \(current\(\)\) material\.value = next/);
 });
+
+test('054 review: TOTP password forms accept 128 Unicode code points without browser truncation', async () => {
+  const source = read('pages/account/totp.vue');
+  const value = '🔐'.repeat(128);
+  const inputs = [...source.matchAll(/<input[^>]+type="password"[^>]*>/g)];
+  assert.equal(inputs.length, 2);
+  for (const [input] of inputs) {
+    const maximum = Number(input.match(/\bmaxlength="(\d+)"/)?.[1] ?? Infinity);
+    assert.equal(value.slice(0, maximum), value, 'a valid password must reach the submit handler intact');
+  }
+  const { currentPasswordError } = await import('../app/utils/passwordRecovery.ts');
+  assert.equal(currentPasswordError(value), null);
+  assert.equal(currentPasswordError('x'), null);
+  assert.deepEqual(currentPasswordError(''), { key: 'validation.required' });
+  assert.deepEqual(currentPasswordError(value + 'x'), { key: 'validation.maxLength', params: { max: 128 } });
+  assert.match(source, /if \(passwordValidation.value\) return/);
+  assert.match(read('pages/login.vue'), /currentPasswordError\(password.value\)/);
+});

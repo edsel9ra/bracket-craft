@@ -5,6 +5,7 @@ import TotpRecoveryCodes from '~/components/totp/TotpRecoveryCodes.vue';
 import TotpSetupForm from '~/components/totp/TotpSetupForm.vue';
 import Button from '~/components/ui/Button.vue';
 import FormField from '~/components/ui/FormField.vue';
+import { currentPasswordError } from '~/utils/passwordRecovery';
 import { isTotpRequired, managementActions, totpError, totpRedirect, type FirstFactorProof, type ManagementAction, type SecondFactorProof, type SetupMaterial, type TotpStatus } from '~/utils/totp';
 
 definePageMeta({ middleware: ['session'] });
@@ -20,6 +21,12 @@ const material = shallowRef<SetupMaterial | null>(null);
 const codes = shallowRef<string[]>([]);
 const action = shallowRef<ManagementAction | null>(null);
 const password = shallowRef('');
+const passwordTouched = shallowRef(false);
+const passwordValidation = computed(() => useGoogle.value ? null : currentPasswordError(password.value));
+const passwordError = computed(() => {
+  const invalid = passwordTouched.value && passwordValidation.value;
+  return invalid ? t(invalid.key, 'params' in invalid ? invalid.params : undefined) : null;
+});
 const passwordId = useId();
 const hasPassword = shallowRef(false);
 const googleAvailable = shallowRef(false);
@@ -46,6 +53,7 @@ function clear() {
   material.value = null;
   codes.value = [];
   password.value = '';
+  passwordTouched.value = false;
   action.value = null;
   error.value = null;
   status.value = null;
@@ -100,6 +108,7 @@ async function pick(next: ManagementAction) {
   if (version !== generation || busy.value) return;
   error.value = null;
   password.value = '';
+  passwordTouched.value = false;
   action.value = next;
   await nextTick();
   actionTitle.value?.focus();
@@ -108,9 +117,12 @@ async function pick(next: ManagementAction) {
 async function submit(proof?: SecondFactorProof) {
   const selected = action.value;
   if (!selected || (selected !== 'setup' && !proof)) return;
+  passwordTouched.value = true;
+  if (passwordValidation.value) return;
   const first: FirstFactorProof = useGoogle.value ? { type: 'google' } : { type: 'password', password: password.value };
   if (useGoogle.value && !status.value?.google_reauth_ready) return;
   password.value = '';
+  passwordTouched.value = false;
   await run(async (current) => {
     if (selected === 'setup') {
       const next = await api.setup(first);
@@ -187,7 +199,7 @@ async function startGoogle() {
       <p v-if="status.required">{{ t('totp.required') }}</p>
       <template v-if="action">
         <h2 ref="actionTitle" tabindex="-1">{{ t(labels[action]) }}</h2>
-        <Button v-if="googleAvailable && hasPassword" variant="secondary" @click="useGoogle = !useGoogle; password = ''">
+        <Button v-if="googleAvailable && hasPassword" variant="secondary" @click="useGoogle = !useGoogle; password = ''; passwordTouched = false">
           {{ t(useGoogle ? 'totp.usePassword' : 'totp.useGoogle') }}
         </Button>
         <Button v-if="useGoogle && googleAvailable && !status.google_reauth_ready" :busy="busy" @click="startGoogle">
@@ -195,14 +207,18 @@ async function startGoogle() {
         </Button>
         <template v-else-if="hasPassword || status.google_reauth_ready">
           <form v-if="action === 'setup'" class="totp-first" @submit.prevent="submit()">
-            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')">
-              <input :id="passwordId" v-model="password" type="password" autocomplete="current-password" required maxlength="128" :disabled="busy">
+            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
+              <template #default="{ id, ariaDescribedby, ariaInvalid }">
+                <input :id="id" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" :aria-describedby="ariaDescribedby" :aria-invalid="ariaInvalid ? true : undefined">
+              </template>
             </FormField>
             <Button type="submit" :busy="busy">{{ t('totp.activate') }}</Button>
           </form>
           <TotpProofForm v-else :busy="busy" @verify="submit">
-            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')">
-              <input :id="passwordId" v-model="password" type="password" autocomplete="current-password" required maxlength="128" :disabled="busy">
+            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
+              <template #default="{ id, ariaDescribedby, ariaInvalid }">
+                <input :id="id" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" :aria-describedby="ariaDescribedby" :aria-invalid="ariaInvalid ? true : undefined">
+              </template>
             </FormField>
           </TotpProofForm>
         </template>

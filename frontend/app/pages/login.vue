@@ -4,6 +4,7 @@ import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
 import { safeInternalRedirect } from '~/utils/navigation';
+import { currentPasswordError, newPasswordError } from '~/utils/passwordRecovery';
 
 const auth = useAuthStore();
 const route = useRoute();
@@ -14,7 +15,11 @@ const email = ref('');
 const password = ref('');
 const formTouched = ref(false);
 const emailError = computed(() => formTouched.value && !email.value.trim() ? t('validation.required') : (formTouched.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) ? t('validation.email') : null));
-const passwordError = computed(() => formTouched.value && !password.value ? t('validation.required') : (formTouched.value && isRegister.value && password.value.length < 8 ? t('validation.minLength', { min: 8 }) : null));
+const passwordError = computed(() => {
+  if (!formTouched.value) return null;
+  const invalid = isRegister.value ? newPasswordError(password.value) : currentPasswordError(password.value);
+  return invalid ? t(invalid.key, 'params' in invalid ? invalid.params : undefined) : null;
+});
 const fullName = ref('');
 const organizationName = ref('');
 const organizationSlug = ref('');
