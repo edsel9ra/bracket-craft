@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import set_rls_context
 from app.core.security import create_user_session, verify_password
+from app.core.totp import TotpRequired
 from app.modules.identity.google_claims import validate_return_destination
 from app.modules.organizations.ordering import ordered_organizations
 from app.modules.totp import policy
@@ -25,13 +26,6 @@ class TotpInvalid(HTTPException):
 
     def __init__(self):
         super().__init__(status_code=401, detail="La prueba no es válida o ha caducado")
-
-
-class TotpRequired(HTTPException):
-    code = "TOTP_REQUIRED"
-
-    def __init__(self):
-        super().__init__(status_code=403, detail="El segundo factor es obligatorio para esta cuenta")
 
 
 def unavailable() -> HTTPException:

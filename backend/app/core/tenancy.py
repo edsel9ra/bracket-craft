@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db, set_rls_context
 from app.core.security import get_current_user_id
+from app.core.totp import TotpRequired
 
 
 @dataclass(frozen=True)
@@ -55,8 +56,12 @@ async def get_auth_context(
             {"organization_id": str(organization_id), "user_id": str(user_id)},
         )
         membership = result.scalar_one_or_none()
-
-    if membership is None:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Membresía o rol activo no válido")
+        if membership is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Membresía o rol activo no válido")
+        blocked = await db.execute(
+            text("SELECT public.account_org_totp_blocked(:organization_id)"), {"organization_id": organization_id}
+        )
+        if blocked.scalar_one():
+            raise TotpRequired()
 
     return AuthContext(user_id=user_id, organization_id=organization_id, organization_user_id=membership)

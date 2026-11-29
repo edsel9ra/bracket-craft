@@ -100,6 +100,10 @@ async def live_service_db(database_admin_url, request):
             MEMBER,
             role,
         )
+        await db.execute("""
+            INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+            VALUES ($1, decode('01', 'hex'), 0)
+        """, USER)
         session_id = uuid4()
         await db.execute(
             "INSERT INTO user_sessions(id,user_id,expires_at) VALUES ($1,$2,'2099-01-01')",

@@ -41,6 +41,7 @@ from app.core.realtime_delivery import PrivateDelivery
 from app.core.realtime_registry import SocketRegistry
 from app.core.security import decode_access_token_claims
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.core.totp import TotpRequired
 from app.modules.crests.errors import CrestError
 from app.modules.crests.router import router as crests_router
 from app.modules.email_verification.router import router as email_verification_router
@@ -48,7 +49,7 @@ from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
 from app.modules.totp.router import router as totp_router
-from app.modules.totp.service import TotpInvalid, TotpRequired
+from app.modules.totp.service import TotpInvalid
 from app.modules.invitations.errors import InvitationConflict, conflict_body
 from app.modules.invitations.router import router as invitations_router
 from app.modules.matches.errors import (
@@ -201,7 +202,10 @@ async def connect(sid, environ, auth):
                 if session.scalar_one_or_none() is None:
                     return False
                 membership = await db.execute(
-                    text("SELECT fn_verify_user_org_membership(:organization_id)"),
+                    text("""
+                        SELECT fn_verify_user_org_membership(:organization_id)
+                           AND NOT account_org_totp_blocked(:organization_id)
+                    """),
                     {"organization_id": str(organization_id)},
                 )
                 if not membership.scalar_one():

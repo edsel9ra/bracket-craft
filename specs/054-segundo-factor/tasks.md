@@ -27,9 +27,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Cada tarea comienza con las prue
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_totp_management.py tests/test_totp_recovery.py tests/test_password_recovery_endpoints.py tests/test_organization_audit_routes.py` en `backend`.
   - En pérdida, comprobar 10 min desde el consumo del código para el intento de reemplazo, su cookie y la configuración pendiente, y comprobar que el intento solo permite confirmar o cancelar, nunca iniciar sesión.
   - Evidencia: rojo `5 failed` (rutas nuevas ausentes); verde `486 passed` con PostgreSQL 17.12 y regresiones de 039, 041, 053, login local/Google, esquemas, CORS y OpenAPI. 072 limpia e incremental con checksum coincidente y reejecución sin cambios; rol de aplicación restaurado. Ruff, Bandit y compilación correctos.
-- [ ] **T6. Exigir TOTP por rol en HTTP y sockets; cerrar el backend.** RF-003, RF-005–RF-010, RF-012–RF-014, RF-016; RNF-001–RNF-003.
+- [x] **T6. Exigir TOTP por rol en HTTP y sockets; cerrar el backend.** RF-003, RF-005–RF-010, RF-012–RF-014, RF-016; RNF-001–RNF-003.
   - Rojo → verde: una sesión vigente sin factor aún ejerce un rol protegido → solo puede configurar o actuar en ámbitos propios no protegidos; promoción con sesión abierta, sockets y revocación dejan de permitir acceso. Administración y soporte mantienen permisos distintos; público, invitaciones y 039/053 no cambian.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_totp_role_gates.py tests/test_socket_revalidation.py tests/test_socket_revalidation_db.py tests/test_public_access_matrix.py`, `RUN_DATABASE_TESTS=1 pytest -q`, `ruff check .`, `bandit -r app -ll` y `python -m compileall -q app` en `backend`.
+  - Evidencia: rojo `5 failed` (sesiones sin factor aún ejercían roles protegidos); verde focalizado `334 passed` con PostgreSQL 17.12. Cobertura backend completa: 5.444 casos aprobados al combinar la suite con la reejecución de los 40 casos de los cuatro módulos cuyos fixtures se corrigieron al final. Frontend sin cambios: lint y comprobación de tipos correctos, 1.321 tests aprobados y uno omitido. Migrador limpio e incremental con checksum 072 coincidente, sin cambios al repetir; Ruff, Bandit, compilación y Trivy sin hallazgos.
 
 ## Bloque B — frontend, E2E y documentación
 

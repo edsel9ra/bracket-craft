@@ -231,6 +231,10 @@ async def test_registration_and_invitation_only_issue_initial_sessions_to_new_us
     registered = await client.post(f"{PATH}/register", json=signup)
     session_cookie = get_settings().auth_cookie_name
     assert registered.status_code == 201 and session_cookie in registered.cookies
+    await db.execute("""
+        INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+        VALUES ($1, decode('01', 'hex'), 0)
+    """, UUID(registered.json()["user_id"]))
     invites = []
     for email in (LOGIN["email"], "new@example.com"):
         created = await client.post(

@@ -847,3 +847,216 @@ GRANT EXECUTE ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT),
     public.totp_replacement_target(TEXT), public.totp_replacement_valid(TEXT),
     public.start_lost_totp_replacement(TEXT, TEXT, TEXT, TEXT, TEXT, INT), public.lock_account_totp_factor(UUID, TEXT),
     public.manage_account_totp(UUID, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, INT, TEXT[]) TO bracket_app;
+
+CREATE FUNCTION public.account_has_totp()
+RETURNS BOOLEAN
+LANGUAGE SQL STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.account_totp_factors
+        WHERE user_id = NULLIF(current_setting('app.current_user_id', true), '')::UUID
+    );
+$$;
+
+CREATE FUNCTION public.account_org_totp_blocked(p_organization UUID)
+RETURNS BOOLEAN
+LANGUAGE SQL STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT NOT public.account_has_totp() AND EXISTS (
+        SELECT 1
+        FROM public.organization_users ou
+        JOIN public.organizations o ON o.id = ou.organization_id AND o.is_active
+        JOIN public.organization_user_roles our
+          ON our.organization_user_id = ou.id AND our.organization_id = ou.organization_id
+        JOIN public.roles r ON r.id = our.role_id AND r.organization_id = ou.organization_id
+        JOIN public.role_definitions rd ON rd.id = r.role_definition_id
+        WHERE ou.organization_id = p_organization AND ou.is_active AND rd.code IN ('owner', 'administrator')
+          AND ou.user_id = NULLIF(current_setting('app.current_user_id', true), '')::UUID
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.account_has_totp(), public.account_org_totp_blocked(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.account_has_totp(), public.account_org_totp_blocked(UUID) TO bracket_app;
+
+CREATE OR REPLACE FUNCTION public.revalidate_socket_sessions(sockets JSONB)
+RETURNS TABLE (sid TEXT, is_valid BOOLEAN)
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    socket JSONB;
+    v_organization_id UUID;
+    v_user_id UUID;
+    previous_org TEXT := current_setting('app.current_organization_id', true);
+    previous_user TEXT := current_setting('app.current_user_id', true);
+    fingerprint TEXT;
+    valid BOOLEAN;
+BEGIN
+    FOR socket IN SELECT value FROM jsonb_array_elements(sockets)
+    LOOP
+        BEGIN
+            sid := socket->>'sid';
+            IF socket->>'scope' = 'public' THEN
+                PERFORM set_config('app.current_organization_id', '', true);
+                PERFORM set_config('app.current_user_id', '', true);
+                SELECT EXISTS (
+                    SELECT 1 FROM public.v_public_tournaments t
+                    WHERE t.id = (socket->>'tournament_id')::UUID
+                ) INTO valid;
+            ELSE
+                v_organization_id := (socket->>'organization_id')::UUID;
+                v_user_id := (socket->>'user_id')::UUID;
+                PERFORM set_config('app.current_organization_id', v_organization_id::TEXT, true);
+                PERFORM set_config('app.current_user_id', v_user_id::TEXT, true);
+                SELECT EXISTS (
+                    SELECT 1 FROM public.users u
+                    JOIN public.user_sessions s ON s.user_id = u.id
+                    WHERE u.id = v_user_id AND u.is_active = TRUE
+                      AND s.id = (socket->>'session_id')::UUID
+                      AND s.revoked_at IS NULL
+                      AND s.expires_at > CURRENT_TIMESTAMP
+                      AND public.fn_verify_user_org_membership(v_organization_id)
+                      AND NOT public.account_org_totp_blocked(v_organization_id)
+                ) INTO valid;
+                IF valid THEN
+                    SELECT md5(string_agg(
+                        'organization:' || r.id::TEXT || ':' || COALESCE(rd.code, '')
+                        || ':' || r.permissions::TEXT
+                        || ':' || COALESCE(rd.system_permissions::TEXT, '[]'),
+                        ',' ORDER BY r.id::TEXT
+                    )) INTO fingerprint
+                    FROM public.organization_users ou
+                    JOIN public.organization_user_roles our
+                      ON our.organization_user_id = ou.id
+                     AND our.organization_id = ou.organization_id
+                    JOIN public.roles r
+                      ON r.id = our.role_id AND r.organization_id = our.organization_id
+                    LEFT JOIN public.role_definitions rd ON rd.id = r.role_definition_id
+                    WHERE ou.organization_id = v_organization_id
+                      AND ou.user_id = v_user_id AND ou.is_active = TRUE;
+                    valid := fingerprint IS NOT DISTINCT FROM (socket->>'role_fingerprint');
+                END IF;
+            END IF;
+            is_valid := valid;
+            RETURN NEXT;
+        EXCEPTION WHEN OTHERS THEN
+            -- Un error de una sesión no desconecta sus sockets ni impide validar las demás.
+            CONTINUE;
+        END;
+    END LOOP;
+    PERFORM set_config('app.current_organization_id', COALESCE(previous_org, ''), true);
+    PERFORM set_config('app.current_user_id', COALESCE(previous_user, ''), true);
+END;
+$$;
+CREATE OR REPLACE FUNCTION public.authorize_realtime_recipients(
+    p_organization_id UUID, p_candidates JSONB, p_event JSONB, p_evaluation_time TIMESTAMPTZ
+)
+RETURNS TABLE (user_id UUID, session_id UUID, decision TEXT)
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, public AS $$
+DECLARE
+    previous_org TEXT := current_setting('app.current_organization_id', true);
+    previous_user TEXT := current_setting('app.current_user_id', true);
+    previous_rectification TEXT := current_setting('app.rectification_authorization_id', true);
+    previous_sanction TEXT := current_setting('app.sanction_authorization_id', true);
+    actor RECORD;
+    candidate JSONB;
+    actor_id UUID;
+    member_valid BOOLEAN;
+    resource_valid BOOLEAN;
+    event_valid BOOLEAN := FALSE;
+    version_read BOOLEAN;
+    operation_read BOOLEAN;
+    live_read BOOLEAN;
+    target_match UUID;
+    target_tournament UUID;
+    target_version UUID;
+    allowed_keys TEXT[];
+    valid_sessions UUID[];
+BEGIN
+    IF jsonb_typeof(p_candidates) IS DISTINCT FROM 'array' OR jsonb_array_length(p_candidates) > 256
+       OR p_evaluation_time IS NULL THEN
+        RAISE EXCEPTION 'Invalid authorization batch' USING ERRCODE = '22023';
+    END IF;
+    BEGIN
+        live_read := p_event->>'event_type' = 'MATCH_LIVE_UPDATED';
+        version_read := p_event->>'scope' = 'organization';
+        operation_read := p_event->>'event_type' <> 'MATCH_REPORT_RECTIFIED';
+        IF live_read THEN
+            event_valid := version_read;
+            version_read := FALSE;
+            allowed_keys := ARRAY['event_type','scope','match_id','tournament_id'];
+        ELSIF p_event ? 'scope' THEN
+            event_valid := version_read AND p_event->>'event_type' IN ('MATCH_UPDATED','STANDINGS_UPDATED','MATCH_REPORT_RECTIFIED');
+            allowed_keys := ARRAY['event_type','scope','match_id','tournament_id','version_id'];
+            target_version := (p_event->>'version_id')::UUID;
+            event_valid := event_valid AND target_version IS NOT NULL;
+        ELSE
+            version_read := FALSE;
+            event_valid := p_event->>'event_type' IN ('MATCH_CLOSED','MATCH_UPDATED','STANDINGS_UPDATED');
+            allowed_keys := ARRAY['event_type','match_id','tournament_id'];
+        END IF;
+        target_match := (p_event->>'match_id')::UUID;
+        target_tournament := (p_event->>'tournament_id')::UUID;
+        event_valid := event_valid AND target_match IS NOT NULL AND target_tournament IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(p_event) k WHERE NOT k = ANY(allowed_keys));
+    EXCEPTION WHEN OTHERS THEN event_valid := FALSE;
+    END;
+    PERFORM set_config('app.rectification_authorization_id', '', true);
+    PERFORM set_config('app.sanction_authorization_id', '', true);
+    PERFORM set_config('app.current_organization_id', p_organization_id::TEXT, true);
+    FOR actor IN SELECT value->>'user_id' AS actor_key, jsonb_agg(value) AS candidates
+        FROM jsonb_array_elements(p_candidates) GROUP BY value->>'user_id'
+    LOOP
+        BEGIN
+            actor_id := actor.actor_key::UUID;
+            PERFORM set_config('app.current_user_id', actor_id::TEXT, true);
+            SELECT public.fn_verify_user_org_membership(p_organization_id)
+                AND NOT public.account_org_totp_blocked(p_organization_id) AND EXISTS (
+                SELECT 1 FROM public.organization_users ou
+                JOIN public.organization_user_roles our ON our.organization_user_id = ou.id AND our.organization_id = ou.organization_id
+                JOIN public.roles r ON r.id = our.role_id AND r.organization_id = our.organization_id
+                WHERE ou.organization_id = p_organization_id AND ou.user_id = actor_id AND ou.is_active
+            ) INTO member_valid;
+            resource_valid := FALSE;
+            IF event_valid AND member_valid THEN
+                SELECT EXISTS (
+                    SELECT 1 FROM public.matches m
+                    JOIN public.tournament_versions tv ON tv.id = m.tournament_version_id AND tv.organization_id = m.organization_id
+                    WHERE m.id = target_match AND m.organization_id = p_organization_id AND m.tournament_id = target_tournament
+                    AND (NOT operation_read OR (tv.tournament_id = m.tournament_id AND EXISTS (
+                        SELECT 1 FROM public.tournaments t JOIN public.stages st ON st.organization_id = t.organization_id AND st.tournament_id = t.id
+                        WHERE t.id = m.tournament_id AND t.organization_id = m.organization_id
+                            AND st.id = m.stage_id AND st.tournament_version_id = m.tournament_version_id)))
+                    AND (NOT version_read OR (m.result_confirmed AND EXISTS (
+                        SELECT 1 FROM public.match_report_versions v
+                        JOIN public.match_report_rectification_requests r ON r.id = v.request_id AND r.organization_id = v.organization_id AND r.match_id = v.match_id
+                        WHERE v.id = target_version AND v.match_id = m.id AND v.organization_id = m.organization_id)))
+                    AND (NOT live_read OR public.match_live_has_permission(p_organization_id,m.id,'VIEW_MATCH_LIVE_DRAFT'))
+                ) INTO resource_valid;
+            END IF;
+            SELECT COALESCE(array_agg(s.id), ARRAY[]::UUID[]) INTO valid_sessions
+            FROM public.users u JOIN public.user_sessions s ON s.user_id = u.id
+            WHERE u.id = actor_id AND u.is_active AND s.revoked_at IS NULL AND s.expires_at > p_evaluation_time
+                AND s.id IN (SELECT CASE WHEN pg_input_is_valid(c->>'session_id','uuid') THEN (c->>'session_id')::UUID END FROM jsonb_array_elements(actor.candidates) c);
+            FOR candidate IN SELECT value FROM jsonb_array_elements(actor.candidates) LOOP
+                user_id := actor_id;
+                session_id := NULL;
+                BEGIN
+                    session_id := (candidate->>'session_id')::UUID;
+                    decision := CASE WHEN member_valid AND resource_valid AND session_id = ANY(valid_sessions) THEN 'ALLOW' ELSE 'DENY' END;
+                    RETURN NEXT;
+                EXCEPTION WHEN OTHERS THEN decision := 'INDETERMINATE'; RETURN NEXT;
+                END;
+            END LOOP;
+        EXCEPTION WHEN OTHERS THEN CONTINUE;
+        END;
+    END LOOP;
+    PERFORM set_config('app.current_organization_id', COALESCE(previous_org, ''), true);
+    PERFORM set_config('app.current_user_id', COALESCE(previous_user, ''), true);
+    PERFORM set_config('app.rectification_authorization_id', COALESCE(previous_rectification, ''), true);
+    PERFORM set_config('app.sanction_authorization_id', COALESCE(previous_sanction, ''), true);
+END;
+$$;

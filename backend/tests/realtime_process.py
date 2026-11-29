@@ -362,6 +362,10 @@ class ProcessCluster:
             SELECT $2,id FROM added RETURNING id
         ) INSERT INTO organization_user_roles (organization_id,organization_user_id,role_id)
             SELECT $2,id,(SELECT id FROM roles WHERE organization_id=$2 LIMIT 1) FROM members''', users[1:], UUID(ORG))
+        await self.flow.admin.execute("""
+            INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+            SELECT id, decode('01', 'hex'), 0 FROM unnest($1::uuid[]) id
+        """, users[1:])
         return [await self.identity(str(user)) for user in users]
 
     async def wait_connections(self, count):

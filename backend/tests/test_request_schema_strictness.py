@@ -1349,7 +1349,7 @@ class _MembershipSession(_FakeSession):
 
     ``get_auth_context`` (tenancy.py:19-62) fija el contexto RLS, comprueba la
     pertenencia con ``fn_verify_user_org_membership`` (escalar verdadero) y
-    resuelve la fila de rol activo (``None`` = «miembro sin rol»). El sustituto
+    resuelve el rol activo y comprueba si el factor es obligatorio. El sustituto
     responde solo a esas consultas; cualquier otra devuelve un resultado sin
     filas, igual que ``_FakeSession``, y queda registrada.
     """
@@ -1367,6 +1367,8 @@ class _MembershipSession(_FakeSession):
             return _MembershipResult(True)
         if "organization_user_roles" in text_:
             return _MembershipResult(self.ROLE_ROW if self._has_active_role else None)
+        if "account_org_totp_blocked" in text_:
+            return _MembershipResult(False)
         return _FakeResult()
 
 
@@ -1408,6 +1410,7 @@ async def test_real_membership_dependency_403_precedes_body_in_rules(overrides):
         "set_config",
         "fn_verify_user_org_membership",
         "organization_user_roles",
+        "account_org_totp_blocked",
     )
 
     sessions = install_membership_db(overrides, has_active_role=False)

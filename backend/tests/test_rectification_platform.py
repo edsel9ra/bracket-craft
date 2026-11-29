@@ -15,12 +15,17 @@ from test_migration_031 import MEMBER, ORG, USER
 from test_rectification_flow import add_approver, create, database_snapshot, proposal
 from test_rectification_flow import flow as flow
 
+pytestmark = pytest.mark.parametrize("flow", [{"schema": 72, "enrolled_owners": True}], indirect=True)
+
 
 @pytest.fixture
 async def platform_flow(flow):
     flow.platform_user = uuid4()
     await flow.admin.execute("INSERT INTO users (id, email, full_name) VALUES ($1, 'platform@example.test', 'Platform')", flow.platform_user)
     await flow.admin.execute("INSERT INTO platform_admins (user_id, role_code) VALUES ($1, 'platform_admin')", flow.platform_user)
+    await flow.admin.execute("""
+        INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step) VALUES ($1, decode('01', 'hex'), 0)
+    """, flow.platform_user)
 
     async def current_user():
         return flow.platform_user
@@ -162,6 +167,9 @@ async def test_missing_authority_and_other_admin_are_indistinguishable(platform_
     other = uuid4()
     await f.admin.execute("INSERT INTO users (id, email, full_name) VALUES ($1, 'other-admin@test.dev', 'Other')", other)
     await f.admin.execute("INSERT INTO platform_admins (user_id, role_code) VALUES ($1, 'platform_admin')", other)
+    await f.admin.execute("""
+        INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step) VALUES ($1, decode('01', 'hex'), 0)
+    """, other)
     f.platform_user = other
     assert (await f.client.get("/api/v1/platform/rectifications")).json() == []
     assert (await decision(f, request["id"])).status_code == 404

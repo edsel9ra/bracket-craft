@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from uuid import uuid4
 
 import pytest
@@ -20,6 +21,19 @@ async def batch(db, sessions):
 async def socket(db, tenant, sid):
     session_id = uuid4()
     await set_rls_context(db, tenant.organization_id, tenant.user_id)
+    enrollment = uuid4()
+    await db.execute(text("""
+        INSERT INTO public.user_sessions (id, user_id, expires_at)
+        VALUES (:id, :user_id, CURRENT_TIMESTAMP + INTERVAL '1 hour')
+    """), {"id": enrollment, "user_id": tenant.user_id})
+    staged = await db.execute(text("""
+        SELECT public.start_account_totp_setup(:session_id, 'integration-test-hash', :secret, :key, 600)
+    """), {"session_id": enrollment, "secret": uuid4().hex, "key": uuid4().hex})
+    assert staged.scalar_one() is not None
+    activated = await db.execute(text("""
+        SELECT public.activate_account_totp(:session_id, NULL, 0, :digests)
+    """), {"session_id": enrollment, "digests": [sha256(uuid4().bytes).hexdigest() for _ in range(10)]})
+    assert activated.scalar_one()
     await db.execute(text("""
         INSERT INTO public.user_sessions (id, user_id, expires_at)
         VALUES (:id, :user_id, CURRENT_TIMESTAMP + INTERVAL '1 hour')

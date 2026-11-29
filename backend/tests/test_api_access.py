@@ -81,7 +81,7 @@ class PlatformAccessDatabase:
 
     async def execute(self, statement, *args, **kwargs):
         if "get_platform_admin_context" in str(statement):
-            return MappingResult({"role_code": self.role_code})
+            return MappingResult({"role_code": self.role_code, "totp_blocked": False})
         return EmptyResult()
 
 

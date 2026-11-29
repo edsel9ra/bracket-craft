@@ -187,6 +187,11 @@ async def flow(database_admin_url, request):
             await apply_migration(admin, 41)
             await apply_migration(admin, 42)
             await apply_migration(admin, 43)
+        if options.get("enrolled_owners"):
+            await admin.execute("""
+                INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+                SELECT id, decode('01', 'hex'), 0 FROM users WHERE id = ANY($1::uuid[])
+            """, [USER, USER.replace("31000000", "32000000")])
         database = await admin.fetchval("SELECT current_database()")
         engine = create_async_engine(make_url(database_admin_url).set(database=database))
         state = SimpleNamespace(admin=admin, engine=engine,

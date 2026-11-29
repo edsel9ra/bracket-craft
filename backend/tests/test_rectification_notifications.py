@@ -20,6 +20,7 @@ from test_rectification_flow import flow as flow
 from test_rectification_platform import authorized, decision, platform_flow as platform_flow
 
 
+@pytest.mark.parametrize("flow", [{"schema": 72}], indirect=True)
 @pytest.mark.parametrize("actor", ["member", "platform"])
 @pytest.mark.parametrize("verdict", ["approve", "reject"])
 async def test_decision_records_private_outbox_and_requester_email(platform_flow, actor, verdict):
