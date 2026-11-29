@@ -153,7 +153,6 @@ jobs:
           JWT_SECRET: dummy-jwt-secret-with-at-least-32-characters
           PLAYER_DATA_KEY: dummy-player-key-with-at-least-32-characters
           WEBHOOK_SECRET_KEY: dummy-webhook-key-with-at-least-32-characters
-          TOTP_SECRET_KEY: dummy-totp-key-with-at-least-32-characters
           DATABASE_URL: postgresql+asyncpg://dummy:dummy@db:5432/dummy
           CORS_ALLOWED_ORIGINS: http://localhost:3000
           STORAGE_PROVIDER: s3
@@ -168,6 +167,7 @@ jobs:
           PROXY_NETWORK: edge
           FORWARDED_ALLOW_IPS: 192.0.2.10
         run: |
+          export TOTP_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.production.yml config --format json \
             | python3 infra/scripts/assert_production_compose.py -

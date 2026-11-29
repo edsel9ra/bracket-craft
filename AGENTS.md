@@ -409,11 +409,11 @@ La validación de producción exige **Docker Compose 2.24.4 o superior**, porque
 docker compose version --short
 python3 infra/scripts/assert_production_compose.py --compose-version "$(docker compose version --short)"
 
+export TOTP_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export POSTGRES_PASSWORD=dummy BRACKET_DB_PASSWORD=dummy PLATFORM_ADMIN_EMAIL=dummy@example.test \
   JWT_SECRET=dummy-jwt-secret-with-at-least-32-characters \
   PLAYER_DATA_KEY=dummy-player-key-with-at-least-32-characters \
   WEBHOOK_SECRET_KEY=dummy-webhook-key-with-at-least-32-characters \
-  TOTP_SECRET_KEY=dummy-totp-key-with-at-least-32-characters \
   DATABASE_URL=postgresql+asyncpg://dummy:dummy@db:5432/dummy \
   CORS_ALLOWED_ORIGINS=http://localhost:3000 \
   STORAGE_PROVIDER=s3 STORAGE_BUCKET=dummy STORAGE_PUBLIC_BASE_URL=http://localhost:9000/dummy \

@@ -47,6 +47,8 @@ from app.modules.email_verification.router import router as email_verification_r
 from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
+from app.modules.totp.router import router as totp_router
+from app.modules.totp.service import TotpInvalid
 from app.modules.invitations.errors import InvitationConflict, conflict_body
 from app.modules.invitations.router import router as invitations_router
 from app.modules.matches.errors import (
@@ -896,6 +898,7 @@ api.add_exception_handler(FormationNotSupportedForFormat, _coded_exception_handl
 api.add_exception_handler(PublishedFormationMustBeUnpublished, _coded_exception_handler)
 api.add_exception_handler(RosterSizeOutOfRange, _coded_exception_handler)
 api.add_exception_handler(OrganizationSlugTaken, _coded_exception_handler)
+api.add_exception_handler(TotpInvalid, _coded_exception_handler)
 api.add_exception_handler(CrestError, _coded_exception_handler)
 api.add_exception_handler(RectificationConflict, _coded_exception_handler)
 api.add_exception_handler(RectificationSelfApproval, _coded_exception_handler)
@@ -1020,6 +1023,14 @@ async def csrf_and_request_size_middleware(request: Request, call_next):
     return response
 
 
+@api.middleware("http")
+async def totp_no_store(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/v1/auth/totp/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 api.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -1085,6 +1096,7 @@ async def readiness() -> dict[str, object]:
 api.include_router(identity_router, prefix="/api/v1")
 api.include_router(password_router, prefix="/api/v1")
 api.include_router(email_verification_router, prefix="/api/v1")
+api.include_router(totp_router, prefix="/api/v1")
 api.include_router(invitations_router, prefix="/api/v1")
 api.include_router(organizations_router, prefix="/api/v1")
 api.include_router(platform_router, prefix="/api/v1")

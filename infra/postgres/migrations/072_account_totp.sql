@@ -219,3 +219,171 @@ $$;
 
 REVOKE ALL ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) TO bracket_app;
+
+CREATE FUNCTION public.account_totp_status(p_session UUID)
+RETURNS TABLE (active BOOLEAN, required BOOLEAN, setup_pending BOOLEAN)
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    SELECT f.user_id IS NOT NULL,
+           COALESCE(public.fn_platform_actor_role() IN ('platform_admin', 'platform_support'), FALSE)
+           OR EXISTS (
+               SELECT 1
+               FROM public.organization_users ou
+               JOIN public.organizations o ON o.id = ou.organization_id AND o.is_active
+               JOIN public.organization_user_roles our
+                 ON our.organization_user_id = ou.id AND our.organization_id = ou.organization_id
+               JOIN public.roles r ON r.id = our.role_id AND r.organization_id = ou.organization_id
+               JOIN public.role_definitions rd ON rd.id = r.role_definition_id
+               WHERE ou.user_id = u.id AND ou.is_active AND rd.code IN ('owner', 'administrator')
+           ),
+           EXISTS (
+               SELECT 1 FROM public.account_totp_setups s
+               WHERE s.user_id = u.id AND s.session_id = p_session AND s.expires_at > statement_timestamp()
+                 AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+           )
+    FROM public.users u
+    JOIN public.user_sessions us ON us.user_id = u.id AND us.id = p_session
+    LEFT JOIN public.account_totp_factors f ON f.user_id = u.id
+    WHERE u.id = NULLIF(current_setting('app.current_user_id', true), '')::UUID AND u.is_active
+      AND us.revoked_at IS NULL AND us.expires_at > statement_timestamp();
+$$;
+
+CREATE FUNCTION public.lock_account_totp_session(p_session UUID)
+RETURNS UUID
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+BEGIN
+    PERFORM 1 FROM public.users WHERE id = v_user AND is_active FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    PERFORM 1 FROM public.user_sessions
+    WHERE id = p_session AND user_id = v_user AND revoked_at IS NULL AND expires_at > clock_timestamp()
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    RETURN v_user;
+END;
+$$;
+
+CREATE FUNCTION public.start_account_totp_setup(
+    p_session UUID, p_password_hash TEXT, p_secret TEXT, p_key TEXT, p_ttl INT
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_account RECORD;
+    v_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    SELECT email, password_generation, totp_generation INTO v_account
+    FROM public.users
+    WHERE id = v_user AND password_hash = p_password_hash;
+    IF NOT FOUND OR EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user) THEN
+        RETURN NULL;
+    END IF;
+    INSERT INTO public.account_totp_setups (
+        user_id, secret_encrypted, password_generation, totp_generation, session_id, created_at, expires_at
+    ) VALUES (
+        v_user, public.pgp_sym_encrypt(p_secret, p_key), v_account.password_generation,
+        v_account.totp_generation, p_session, v_now, v_now + make_interval(secs => p_ttl)
+    ) ON CONFLICT (user_id) DO UPDATE SET
+        secret_encrypted = EXCLUDED.secret_encrypted,
+        password_generation = EXCLUDED.password_generation,
+        google_identity_id = NULL,
+        totp_generation = EXCLUDED.totp_generation,
+        session_id = EXCLUDED.session_id,
+        attempt_digest = NULL,
+        created_at = EXCLUDED.created_at,
+        expires_at = EXCLUDED.expires_at;
+    RETURN v_account.email;
+END;
+$$;
+
+CREATE FUNCTION public.lock_account_totp_setup(p_session UUID, p_key TEXT)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_secret BYTEA;
+BEGIN
+    SELECT s.secret_encrypted INTO v_secret
+    FROM public.account_totp_setups s
+    JOIN public.users u ON u.id = s.user_id
+    WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > clock_timestamp()
+      AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+      AND NOT EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user)
+    FOR UPDATE OF s;
+    RETURN public.pgp_sym_decrypt(v_secret, p_key);
+END;
+$$;
+
+CREATE FUNCTION public.activate_account_totp(p_session UUID, p_step BIGINT, p_digests TEXT[])
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    IF p_step IS NULL OR p_step < 0 OR cardinality(p_digests) IS DISTINCT FROM 10 THEN
+        RETURN FALSE;
+    END IF;
+    INSERT INTO public.account_totp_factors (user_id, secret_encrypted, last_step)
+    SELECT s.user_id, s.secret_encrypted, p_step
+    FROM public.account_totp_setups s
+    JOIN public.users u ON u.id = s.user_id
+    WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > v_now
+      AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+    ON CONFLICT (user_id) DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    INSERT INTO public.account_totp_recovery_codes (user_id, code_digest)
+    SELECT v_user, digest FROM unnest(p_digests) AS codes(digest);
+    UPDATE public.users SET totp_generation = totp_generation + 1 WHERE id = v_user;
+    DELETE FROM public.account_totp_setups WHERE user_id = v_user;
+    DELETE FROM public.account_totp_attempts WHERE user_id = v_user;
+    UPDATE public.user_sessions SET revoked_at = v_now WHERE user_id = v_user AND revoked_at IS NULL;
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_activated');
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.cancel_account_totp_setup(p_session UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    DELETE FROM public.account_totp_setups WHERE user_id = v_user AND session_id = p_session;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.lock_account_totp_session(UUID) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.account_totp_status(UUID),
+    public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT),
+    public.lock_account_totp_setup(UUID, TEXT), public.activate_account_totp(UUID, BIGINT, TEXT[]),
+    public.cancel_account_totp_setup(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.account_totp_status(UUID),
+    public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT),
+    public.lock_account_totp_setup(UUID, TEXT), public.activate_account_totp(UUID, BIGINT, TEXT[]),
+    public.cancel_account_totp_setup(UUID) TO bracket_app;
