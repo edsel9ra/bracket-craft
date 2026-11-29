@@ -14,8 +14,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py tests/test_auth_login.py` demuestra registro atómico y 409 sin encolado, lectura propia, reenvío sin destino seleccionable, intervalo/ventana/cupo concurrente, 429 con espera y 503 sin encolar.
 - Evidencia: 407 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 del bloque se verificó con el migrador desde un volumen limpio y desde 070, sin cambios en checksums previos.
 
-- [ ] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
+- [x] **T3. Emitir enlaces en el worker y conservar la purga acotada.** RF-005, RF-006, RF-010, RF-011; RNF-001, RNF-002
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification_db.py tests/test_retention.py tests/test_password_recovery.py` verifica captura de correo con URL oficial, hash y caducidad e invalidación correctos, reintentos acotados, trabajos sustituidos o cuentas desactivadas/verificadas sin envío, purga y flujo inalterado de la 039.
+- Evidencia: 218 pruebas focalizadas y de regresión aprobadas (4 omitidas); Ruff y Bandit sin fallos. La 071 se verificó desde un volumen limpio y desde 070, con reejecución sin cambios en el registro.
 
 - [ ] **T4. Confirmar el enlace con sesión, sin cambiarla.** RF-007, RF-008, RF-009, RF-011, RF-014; RNF-001, RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py` comprueba POST protegido con CSRF, prueba ausente/caducada/reusada/ajena, concurrencia, límite por IP y enlace, y actualización atómica sin cambios de sesión, contraseña, membresía ni fuga de datos.

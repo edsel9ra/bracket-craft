@@ -47,7 +47,7 @@ async def purge_once(now: datetime) -> tuple[int, int]:
 
 
 async def purge_account_recovery_once(now: datetime) -> tuple[int, int]:
-    """Purge used/expired reset links and finished account email jobs (spec 039).
+    """Purge used/expired account links and finished email jobs (039 and 053).
 
     Security events are kept: only the queue and the links are purged.
     """

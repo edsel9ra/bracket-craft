@@ -18,6 +18,13 @@ CREATE TABLE public.account_email_verification_tokens (
     expires_at TIMESTAMPTZ NOT NULL CHECK (expires_at = issued_at + INTERVAL '24 hours'),
     used_at TIMESTAMPTZ CHECK (used_at >= issued_at AND used_at < expires_at),
     invalidated_at TIMESTAMPTZ CHECK (invalidated_at >= issued_at),
+    email_job_id UUID,
+    email_job_attempt INT,
+    CONSTRAINT chk_account_email_verification_job_attempt CHECK (
+        (email_job_id IS NULL AND email_job_attempt IS NULL)
+        OR (email_job_id IS NOT NULL AND email_job_attempt IS NOT NULL AND email_job_attempt BETWEEN 1 AND 5)
+    ),
+    UNIQUE (email_job_id, email_job_attempt),
     CONSTRAINT chk_account_email_verification_token_final_state CHECK (
         used_at IS NULL OR invalidated_at IS NULL
     )
@@ -167,6 +174,184 @@ GRANT EXECUTE ON FUNCTION
     public.account_email_verification_status(),
     public.enqueue_initial_account_email_verification(),
     public.resend_account_email_verification()
+TO bracket_app;
+
+CREATE FUNCTION public.lock_account_email_verification_job(p_job_id UUID, p_attempt INT)
+RETURNS public.account_email_jobs
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user_id UUID;
+    v_job public.account_email_jobs;
+BEGIN
+    SELECT user_id INTO v_user_id FROM public.account_email_jobs
+    WHERE id = p_job_id AND kind IN ('email_verification_initial', 'email_verification_resend')
+      AND status = 'processing' AND attempts = p_attempt AND p_attempt > 0;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+
+    PERFORM 1 FROM public.users WHERE id = v_user_id FOR UPDATE;
+    SELECT * INTO v_job FROM public.account_email_jobs
+    WHERE id = p_job_id AND user_id = v_user_id
+      AND kind IN ('email_verification_initial', 'email_verification_resend')
+      AND status = 'processing' AND attempts = p_attempt
+    FOR UPDATE;
+    RETURN v_job;
+END;
+$$;
+
+CREATE FUNCTION public.issue_account_email_verification(p_job_id UUID, p_attempt INT, p_token_hash TEXT)
+RETURNS TABLE (recipient TEXT, expires_at TIMESTAMPTZ)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_job public.account_email_jobs;
+    v_issued_at TIMESTAMPTZ;
+BEGIN
+    v_job := public.lock_account_email_verification_job(p_job_id, p_attempt);
+    IF v_job.id IS NULL OR p_attempt > 5 OR v_job.superseded_at IS NOT NULL THEN
+        RETURN;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.users
+        WHERE id = v_job.user_id AND is_active AND email_verified_at IS NULL AND email = v_job.email
+    ) OR EXISTS (
+        SELECT 1 FROM public.account_email_verification_tokens
+        WHERE email_job_id = p_job_id AND email_job_attempt = p_attempt
+    ) THEN
+        RETURN;
+    END IF;
+
+    v_issued_at := clock_timestamp();
+    UPDATE public.account_email_verification_tokens
+    SET invalidated_at = GREATEST(v_issued_at, issued_at)
+    WHERE user_id = v_job.user_id AND used_at IS NULL AND invalidated_at IS NULL;
+    INSERT INTO public.account_email_verification_tokens
+        (user_id, email, token_hash, issued_at, expires_at, email_job_id, email_job_attempt)
+    VALUES
+        (v_job.user_id, v_job.email, p_token_hash, v_issued_at, v_issued_at + INTERVAL '24 hours', p_job_id, p_attempt);
+    RETURN QUERY SELECT v_job.email::TEXT, v_issued_at + INTERVAL '24 hours';
+END;
+$$;
+
+CREATE FUNCTION public.finish_account_email_verification(p_job_id UUID, p_attempt INT, p_failed BOOLEAN)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_job public.account_email_jobs;
+    v_now TIMESTAMPTZ;
+    v_retry BOOLEAN;
+BEGIN
+    v_job := public.lock_account_email_verification_job(p_job_id, p_attempt);
+    IF v_job.id IS NULL OR p_failed IS NULL THEN
+        RETURN;
+    END IF;
+
+    v_now := clock_timestamp();
+    IF p_failed THEN
+        UPDATE public.account_email_verification_tokens
+        SET invalidated_at = GREATEST(v_now, issued_at)
+        WHERE email_job_id = p_job_id AND email_job_attempt = p_attempt
+          AND used_at IS NULL AND invalidated_at IS NULL;
+    END IF;
+    v_retry := p_failed AND p_attempt < 5 AND v_job.superseded_at IS NULL;
+    UPDATE public.account_email_jobs
+    SET status = CASE WHEN v_retry THEN 'pending' WHEN p_failed THEN 'failed' ELSE 'processed' END,
+        email = CASE WHEN v_retry THEN email END,
+        processed_at = CASE WHEN NOT v_retry THEN v_now END,
+        available_at = CASE WHEN v_retry THEN v_now + make_interval(secs => 30 * power(2, p_attempt))
+                            ELSE available_at END,
+        locked_at = NULL
+    WHERE id = p_job_id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.complete_account_email_job(p_job_id UUID)
+RETURNS VOID
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+    UPDATE public.account_email_jobs
+    SET status = 'processed', email = NULL, locked_at = NULL, processed_at = CURRENT_TIMESTAMP
+    WHERE id = p_job_id AND status = 'processing' AND kind IN ('password_reset_request', 'password_changed_notice');
+$$;
+
+CREATE OR REPLACE FUNCTION public.fail_account_email_job(p_job_id UUID, p_max_attempts INT DEFAULT 5)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF p_max_attempts IS NULL OR p_max_attempts < 1 OR p_max_attempts > 20 THEN
+        RAISE EXCEPTION 'invalid max attempts';
+    END IF;
+    UPDATE public.account_email_jobs
+    SET status = CASE WHEN attempts >= p_max_attempts THEN 'failed' ELSE 'pending' END,
+        email = CASE WHEN attempts >= p_max_attempts THEN NULL ELSE email END,
+        processed_at = CASE WHEN attempts >= p_max_attempts THEN CURRENT_TIMESTAMP ELSE NULL END,
+        available_at = CURRENT_TIMESTAMP + make_interval(secs => 30 * power(2, LEAST(attempts, 6))),
+        locked_at = NULL
+    WHERE id = p_job_id AND status = 'processing' AND kind IN ('password_reset_request', 'password_changed_notice');
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.purge_account_recovery_records(p_cutoff TIMESTAMPTZ, p_limit INT DEFAULT 500)
+RETURNS TABLE (tokens_deleted INT, jobs_deleted INT)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_verification_deleted INT;
+BEGIN
+    IF p_cutoff IS NULL OR p_limit IS NULL OR p_limit < 1 OR p_limit > 500 THEN
+        RAISE EXCEPTION 'invalid retention parameters';
+    END IF;
+
+    WITH candidates AS (
+        SELECT id FROM public.password_reset_tokens
+        WHERE expires_at < p_cutoff OR used_at < p_cutoff OR invalidated_at < p_cutoff
+        LIMIT p_limit FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.password_reset_tokens t USING candidates c WHERE t.id = c.id;
+    GET DIAGNOSTICS tokens_deleted = ROW_COUNT;
+
+    WITH candidates AS (
+        SELECT id FROM public.account_email_verification_tokens
+        WHERE expires_at < p_cutoff OR used_at < p_cutoff OR invalidated_at < p_cutoff
+        LIMIT (p_limit - tokens_deleted) FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.account_email_verification_tokens t USING candidates c WHERE t.id = c.id;
+    GET DIAGNOSTICS v_verification_deleted = ROW_COUNT;
+    tokens_deleted := tokens_deleted + v_verification_deleted;
+
+    WITH candidates AS (
+        SELECT id FROM public.account_email_jobs
+        WHERE status IN ('processed', 'failed') AND processed_at < p_cutoff
+        LIMIT p_limit FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.account_email_jobs j USING candidates c WHERE j.id = c.id;
+    GET DIAGNOSTICS jobs_deleted = ROW_COUNT;
+    RETURN NEXT;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION
+    public.lock_account_email_verification_job(UUID, INT),
+    public.issue_account_email_verification(UUID, INT, TEXT),
+    public.finish_account_email_verification(UUID, INT, BOOLEAN)
+FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION
+    public.issue_account_email_verification(UUID, INT, TEXT),
+    public.finish_account_email_verification(UUID, INT, BOOLEAN)
 TO bracket_app;
 
 COMMIT;

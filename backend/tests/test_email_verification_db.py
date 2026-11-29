@@ -1,18 +1,24 @@
 import asyncio
+import base64
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.core import rate_limit
+from app.core import email as email_module, rate_limit
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import api
 from app.modules.identity import router as identity_router
+from app.workers import account_email, retention
 from db_helpers import application_database_url
 from migration_helpers import connect, throwaway_database
 from test_migration_056 import app
-from test_migration_062 import GOOGLE, INACTIVE, LOCAL, SEED_SQL
+from test_migration_062 import GOOGLE, INACTIVE, LOCAL, SEED_SQL, digest
+from test_migration_071 import INSERT_LINK
 
 PATH = "/api/v1/auth/email-verification"
 RESEND = "SELECT public.resend_account_email_verification()"
@@ -26,11 +32,17 @@ async def db_071(database_admin_url):
 
 
 @pytest.fixture
-async def client(db_071, monkeypatch):
+async def sessions(db_071):
     database_name = await db_071.fetchval("SELECT current_database()")
     engine = create_async_engine(make_url(application_database_url()).set(database=database_name))
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield async_sessionmaker(engine, expire_on_commit=False)
+    finally:
+        await engine.dispose()
 
+
+@pytest.fixture
+async def client(sessions, monkeypatch):
     async def db():
         async with sessions() as session:
             yield session
@@ -47,7 +59,6 @@ async def client(db_071, monkeypatch):
             yield http
     finally:
         api.dependency_overrides.clear()
-        await engine.dispose()
 
 
 async def test_registration_only_queues_after_success_and_status_requires_a_session(client, db_071):
@@ -141,3 +152,135 @@ async def test_rolling_quota_retains_superseded_sends_and_reopens_after_the_olde
     async with app(db_071, user=LOCAL):
         assert await db_071.fetchval(RESEND) == 0
     assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs WHERE superseded_at IS NULL") == 1
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    messages = []
+    settings = get_settings()
+    monkeypatch.setattr(settings, "frontend_base_url", "https://accounts.example.test/")
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.test")
+    monkeypatch.setattr(email_module, "_send_message", lambda message, *args: messages.append(message))
+    return messages
+
+
+async def enqueue(db, resend=False):
+    async with app(db, user=LOCAL):
+        if resend:
+            assert await db.fetchval(RESEND) == 0
+        else:
+            await db.execute("SELECT public.enqueue_initial_account_email_verification()")
+
+
+async def test_worker_emits_only_a_hash_with_24_hour_expiry_and_replaces_the_previous_link(db_071, sessions, sent):
+    await enqueue(db_071)
+    assert await account_email.process_account_email_jobs(sessions) == 1
+    await enqueue(db_071, resend=True)
+    assert await account_email.process_account_email_jobs(sessions) == 1
+    assert len(sent) == 2
+    rows = await db_071.fetch("""
+        SELECT email, token_hash, issued_at, expires_at, invalidated_at, used_at
+        FROM account_email_verification_tokens ORDER BY issued_at
+    """)
+    assert len(rows) == 2
+    for row, message in zip(rows, sent, strict=True):
+        assert str(message["To"]).casefold() == row["email"].casefold() == "local@example.test"
+        body = message.get_content()
+        link = next(line for line in body.splitlines() if line.startswith("https://"))
+        url = urlsplit(link)
+        assert (url.scheme, url.netloc, url.path, url.query) == ("https", "accounts.example.test", "/email/verify", "")
+        assert len(base64.urlsafe_b64decode(url.fragment + "=")) == 32
+        assert row["token_hash"] == digest(url.fragment)
+        assert row["used_at"] is None and row["expires_at"] - row["issued_at"] == timedelta(hours=24)
+        assert row["expires_at"].isoformat() in body and "ignora" in body
+    assert rows[0]["invalidated_at"] == rows[1]["issued_at"]
+    assert rows[1]["invalidated_at"] is None
+    assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs WHERE status = 'processed' AND email IS NULL") == 2
+    assert await db_071.fetchval("SELECT email_verified_at FROM users WHERE id = $1", LOCAL) is None
+    assert not await db_071.fetchval("SELECT count(*) FROM password_reset_tokens")
+
+
+async def test_worker_smtp_failure_invalidates_each_attempt_then_stops_and_scrubs_destination(
+    db_071, sessions, sent, monkeypatch, caplog,
+):
+    def fail(message, *args):
+        sent.append(message)
+        raise RuntimeError(message.get_content())
+
+    monkeypatch.setattr(email_module, "_send_message", fail)
+    await enqueue(db_071)
+    for attempt in range(1, 6):
+        assert await account_email.process_account_email_jobs(sessions) == 1
+        assert await db_071.fetchval(
+            "SELECT count(*) FROM account_email_verification_tokens WHERE invalidated_at IS NOT NULL"
+        ) == attempt
+        row = await db_071.fetchrow("SELECT status, attempts, email FROM account_email_jobs")
+        if attempt < 5:
+            assert tuple(row) == ("pending", attempt, "Local@Example.test")
+            await db_071.execute("UPDATE account_email_jobs SET available_at = CURRENT_TIMESTAMP")
+    assert tuple(row) == ("failed", 5, None)
+    assert len(sent) == 5
+    assert await account_email.process_account_email_jobs(sessions) == 0
+    assert await db_071.fetchval("SELECT email_verified_at FROM users WHERE id = $1", LOCAL) is None
+    assert "Local@Example.test" not in caplog.text and "/email/verify#" not in caplog.text
+
+
+@pytest.mark.parametrize("reason", ["inactive", "verified", "changed", "superseded", "exhausted"])
+async def test_worker_skips_obsolete_jobs(db_071, sessions, sent, reason):
+    await enqueue(db_071)
+    if reason == "inactive":
+        await db_071.execute("UPDATE users SET is_active = FALSE WHERE id = $1", LOCAL)
+    elif reason == "verified":
+        await db_071.execute("""
+            UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, email_verification_source = 'google' WHERE id = $1
+        """, LOCAL)
+    elif reason == "changed":
+        await db_071.execute("UPDATE users SET email = 'changed@example.test' WHERE id = $1", LOCAL)
+    elif reason == "superseded":
+        await db_071.execute("UPDATE account_email_jobs SET superseded_at = CURRENT_TIMESTAMP")
+    else:
+        await db_071.execute("UPDATE account_email_jobs SET attempts = 5")
+    assert await account_email.process_account_email_jobs(sessions) == 1
+    assert not sent
+    assert not await db_071.fetchval("SELECT count(*) FROM account_email_verification_tokens")
+    assert await db_071.fetchval("SELECT email FROM account_email_jobs") is None
+
+
+async def test_stale_attempt_cannot_reissue_or_finish_the_reclaimed_job(db_071):
+    await enqueue(db_071)
+    issue = "SELECT * FROM public.issue_account_email_verification($1, $2, $3)"
+    finish = "SELECT public.finish_account_email_verification($1, $2, $3)"
+    async with app(db_071, user=LOCAL):
+        job = await db_071.fetchrow("SELECT id, attempts FROM public.claim_account_email_jobs(1)")
+        assert await db_071.fetchrow(issue, job["id"], 1, digest("old")) is not None
+        assert await db_071.fetchrow(issue, job["id"], 1, digest("duplicate")) is None
+    await db_071.execute("UPDATE account_email_jobs SET locked_at = CURRENT_TIMESTAMP - INTERVAL '6 minutes'")
+    async with app(db_071, user=LOCAL):
+        assert await db_071.fetchval("SELECT attempts FROM public.claim_account_email_jobs(1)") == 2
+        assert await db_071.fetchrow(issue, job["id"], 1, digest("stale")) is None
+        assert await db_071.fetchrow(issue, job["id"], 2, digest("current")) is not None
+        await db_071.execute(finish, job["id"], 1, True)
+        await db_071.execute("SELECT public.complete_account_email_job($1)", job["id"])
+        await db_071.execute("SELECT public.fail_account_email_job($1, 5)", job["id"])
+    assert await db_071.fetchval("SELECT status FROM account_email_jobs") == "processing"
+    assert await db_071.fetchval("""
+        SELECT token_hash FROM account_email_verification_tokens WHERE invalidated_at IS NULL
+    """) == digest("current")
+
+
+async def test_account_purge_removes_old_links_without_dropping_quota_or_touching_live_links(
+    db_071, sessions, monkeypatch,
+):
+    now = datetime.now(UTC)
+    expired = now - timedelta(days=10)
+    await db_071.execute(INSERT_LINK, LOCAL, digest("expired"), expired, expired + timedelta(hours=24))
+    await db_071.execute(INSERT_LINK, GOOGLE, digest("live"), now, now + timedelta(hours=24))
+    await db_071.execute("""
+        INSERT INTO account_email_jobs (kind, user_id, status, created_at, processed_at)
+        VALUES ('email_verification_resend', $1, 'processed', $2, $2),
+               ('email_verification_resend', $1, 'processed', $3, $3)
+    """, LOCAL, expired, now - timedelta(hours=1))
+    monkeypatch.setattr(retention, "SessionFactory", sessions)
+    assert await retention.purge_account_recovery_once(now) == (1, 1)
+    assert await db_071.fetchval("SELECT token_hash FROM account_email_verification_tokens") == digest("live")
+    assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs") == 1

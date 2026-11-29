@@ -99,6 +99,8 @@ async def test_071_account_functions_are_scoped_and_not_public(db_071):
         "account_email_verification_status()",
         "enqueue_initial_account_email_verification()",
         "resend_account_email_verification()",
+        "issue_account_email_verification(uuid,integer,text)",
+        "finish_account_email_verification(uuid,integer,boolean)",
     ):
         grant, public, config = await db_071.fetchrow("""
             SELECT has_function_privilege('bracket_app', oid, 'EXECUTE'),
@@ -107,6 +109,9 @@ async def test_071_account_functions_are_scoped_and_not_public(db_071):
         """, f"public.{signature}")
         assert grant and not public and config == ["search_path=pg_catalog, public"]
 
+    assert not await db_071.fetchval(
+        "SELECT has_function_privilege('bracket_app', 'public.lock_account_email_verification_job(uuid,integer)', 'EXECUTE')"
+    )
     async with db_071.transaction():
         await db_071.execute("SET LOCAL ROLE bracket_app")
         assert await db_071.fetchval("SELECT public.account_email_verification_status()") is None
@@ -182,6 +187,6 @@ async def test_071_verification_jobs_require_account_and_scrub_destination_on_co
         await db_071.execute("SET LOCAL ROLE bracket_app")
         claimed = await db_071.fetchrow("SELECT id, kind FROM claim_account_email_jobs(1)")
         assert tuple(claimed) == (job, kind)
-        await db_071.execute("SELECT complete_account_email_job($1)", job)
+        await db_071.execute("SELECT public.finish_account_email_verification($1, 1, false)", job)
     row = await db_071.fetchrow("SELECT email, status, superseded_at FROM account_email_jobs WHERE id = $1", job)
     assert row["email"] is None and row["status"] == "processed" and row["superseded_at"] is not None
