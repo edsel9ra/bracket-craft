@@ -49,6 +49,7 @@ class PublicReadCorsMiddleware:
             if message["type"] == "http.response.start":
                 response_headers = MutableHeaders(scope=message)
                 del response_headers["access-control-allow-credentials"]
+                del response_headers["access-control-expose-headers"]
                 response_headers["Access-Control-Allow-Origin"] = "*"
                 _with_vary_origin(response_headers)
             await send(message)

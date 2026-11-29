@@ -56,6 +56,7 @@ def _preflight_headers(origin: str, method: str = "GET", headers: str | None = N
 def _assert_open_without_credentials(response):
     assert response.headers.get("access-control-allow-origin") == "*"
     assert "access-control-allow-credentials" not in response.headers
+    assert "access-control-expose-headers" not in response.headers
     assert "Origin" in response.headers.get("vary", "")
 
 
