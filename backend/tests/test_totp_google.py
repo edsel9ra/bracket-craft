@@ -174,3 +174,15 @@ async def test_google_reauth_is_same_identity_and_one_use_for_setup(oauth):
     )
     assert confirmation.status_code == 200
     assert await db.fetchval("SELECT email_verified_at FROM users WHERE id = $1", LOCAL) is None
+
+
+async def test_google_reauth_preserves_only_safe_enrollment_destinations(oauth):
+    client, _, _ = oauth
+    session(client)
+    path = f"{TOTP}/reauth/google/start"
+    response = await callback(
+        client, await start(client, path + "?redirect=%2Fadmin%2Fusers%3Fpage%3D2%23active"), "fixture-local",
+    )
+    assert response.headers["Location"] == "http://localhost:3000/account/totp?redirect=%2Fadmin%2Fusers%3Fpage%3D2%23active"
+    denied = await callback(client, await start(client, path + "?redirect=%2F%2Fevil.test"), "fixture-google")
+    assert denied.headers["Location"] == "http://localhost:3000/account/totp?error=GOOGLE_IDENTITY_INVALID"

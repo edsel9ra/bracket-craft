@@ -11,11 +11,12 @@ import {
 } from '~/utils/realtimeReload';
 import { realtimeStatusLabelKey } from '~/utils/realtimeStatusLabel';
 import { buildTournamentDraftBody } from '~/utils/requestBodies';
-import { isTotpRequired } from '~/utils/totp';
+import { isTotpRequired, totpRedirect } from '~/utils/totp';
 
 definePageMeta({ middleware: 'auth' });
 
 const auth = useAuthStore();
+const route = useRoute();
 const tournamentsStore = useTournamentsStore();
 const realtime = useRealtime();
 const { request } = useApi();
@@ -78,7 +79,7 @@ function openCreateForm() {
 
 async function redirectOnSessionFailure(cause: unknown): Promise<boolean> {
   if (isTotpRequired(cause)) {
-    await navigateTo('/account/totp');
+    await navigateTo(totpRedirect('/account/totp', route.fullPath));
     return true;
   }
   if (isUnauthorized(cause) || isNotFound(cause)) {

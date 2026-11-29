@@ -130,6 +130,8 @@ def _attempt_error_redirect(
     """Error posterior al consumo: la vinculación responde en su pantalla."""
 
     path = {"link": "/account/google", "totp_reauth": "/account/totp"}.get(attempt.flow, "/login")
+    if attempt.flow == "totp_reauth" and attempt.destination:
+        return _frontend_redirect(settings, path, error=code, redirect=attempt.destination)
     return _frontend_redirect(settings, path, error=code)
 
 
@@ -435,14 +437,15 @@ async def _begin_google_attempt(request, response, settings, state, attempt, max
 @router.post("/totp/reauth/google/start", response_model=GoogleStartResponse)
 async def google_reauth_start(
     request: Request, response: Response, user_id: UUID = Depends(get_current_user_id),
-    session_id: UUID = Depends(get_session_id),
+    session_id: UUID = Depends(get_session_id), redirect: str | None = None,
 ) -> GoogleStartResponse:
     settings = get_settings()
     await enforce_rate_limit(request, "google", settings.auth_login_rate_limit, 60, account_identifier=str(user_id))
     if not settings.google_oauth_enabled:
         raise GoogleAuthError(status.HTTP_503_SERVICE_UNAVAILABLE, GOOGLE_UNAVAILABLE)
     attempt = GoogleAttempt(
-        flow="totp_reauth", destination=None, user_id=str(user_id), session_id=str(session_id),
+        flow="totp_reauth", destination=validate_return_destination(redirect),
+        user_id=str(user_id), session_id=str(session_id),
         expires_at=datetime.now(UTC) + timedelta(seconds=CHALLENGE_TTL_SECONDS),
     )
     return await _begin_google_attempt(request, response, settings, new_state(), attempt, CHALLENGE_TTL_SECONDS)
@@ -606,6 +609,8 @@ async def google_callback(
             return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
         if not verified:
             return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        if attempt.destination:
+            return _frontend_redirect(settings, "/account/totp", redirect=attempt.destination)
         return _frontend_redirect(settings, "/account/totp")
 
     destination = validate_return_destination(attempt.destination)

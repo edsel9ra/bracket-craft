@@ -14,7 +14,9 @@ export function useTotp() {
     }),
     status: () => request<TotpStatus>('/auth/totp/status'),
     hasPassword: async () => (await request<{ has_password: boolean }>('/auth/password')).has_password,
-    startGoogle: async () => (await post<{ authorization_url: string }>('/reauth/google/start')).authorization_url,
+    startGoogle: async (redirect?: string) => (await request<{ authorization_url: string }>(
+      '/auth/totp/reauth/google/start', { method: 'POST', query: redirect ? { redirect } : undefined },
+    )).authorization_url,
     setup: (first: FirstFactorProof) => post<SetupMaterial>('/setup', { first }),
     replacement: (first: FirstFactorProof, proof: SecondFactorProof) => post<SetupMaterial>('/replacement', { first, proof }),
     confirmSetup: (code: string) => post<RecoveryCodes>('/setup/confirm', { code }),

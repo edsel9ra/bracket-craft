@@ -5,13 +5,14 @@ import TotpRecoveryCodes from '~/components/totp/TotpRecoveryCodes.vue';
 import TotpSetupForm from '~/components/totp/TotpSetupForm.vue';
 import Button from '~/components/ui/Button.vue';
 import FormField from '~/components/ui/FormField.vue';
-import { isTotpRequired, managementActions, totpError, type FirstFactorProof, type ManagementAction, type SecondFactorProof, type SetupMaterial, type TotpStatus } from '~/utils/totp';
+import { isTotpRequired, managementActions, totpError, totpRedirect, type FirstFactorProof, type ManagementAction, type SecondFactorProof, type SetupMaterial, type TotpStatus } from '~/utils/totp';
 
 definePageMeta({ middleware: ['session'] });
 
 const api = useTotp();
 const auth = useAuthStore();
 const route = useRoute();
+const loginDestination = computed(() => totpRedirect('/login', route.query.redirect));
 const { t } = useI18n();
 const { confirm } = useConfirm({ singleFlight: true });
 const status = shallowRef<TotpStatus | null>(null);
@@ -157,7 +158,7 @@ async function cancel() {
 
 async function startGoogle() {
   await run(async (current) => {
-    const url = await api.startGoogle();
+    const url = await api.startGoogle(loginDestination.value.query.redirect);
     if (current()) window.location.assign(url);
   });
 }
@@ -172,7 +173,7 @@ async function startGoogle() {
     </template>
     <template v-if="ended">
       <p role="status">{{ t('totp.signInAgain') }}</p>
-      <NuxtLink to="/login">{{ t('common.login') }}</NuxtLink>
+      <NuxtLink :to="loginDestination">{{ t('common.login') }}</NuxtLink>
     </template>
     <template v-else-if="material">
       <TotpSetupForm :material="material" :busy="busy" @verify="verify" @cancel="cancel" />

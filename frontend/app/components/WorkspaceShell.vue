@@ -2,7 +2,7 @@
 import ThemeSwitcher from '~/components/ThemeSwitcher.vue';
 import { isForbidden, isNotFound, isUnauthorized } from '~/utils/api';
 import { safeInternalRedirect } from '~/utils/navigation';
-import { isTotpRequired } from '~/utils/totp';
+import { isTotpRequired, totpRedirect } from '~/utils/totp';
 import {
   matchIdFromPath,
   tournamentSectionForPath,
@@ -137,7 +137,7 @@ async function switchOrganization(event: Event) {
     }
   } catch (cause) {
     if (isTotpRequired(cause)) {
-      await navigateTo('/account/totp');
+      await navigateTo(totpRedirect('/account/totp', route.path === '/workspace' ? route.fullPath : '/workspace'));
       return;
     }
     if (isUnauthorized(cause) || isNotFound(cause)) {

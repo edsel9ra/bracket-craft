@@ -34,15 +34,21 @@ export function isTotpRequired(cause: unknown): boolean {
   return cause != null && getApiStatus(cause) === 403 && getApiCode(cause) === 'TOTP_REQUIRED';
 }
 
+function totpReturnPath(value: unknown): string {
+  const target = safeInternalRedirect(value, '');
+  if (!target) return '';
+  const path = decodeURIComponent(new URL(target, 'https://bracket-craft.invalid').pathname)
+    .replace(/\/+$/, '').toLowerCase();
+  return ['/login', '/auth/totp', '/auth/callback', '/account/totp'].includes(path) ? '' : target;
+}
+
+export function totpRedirect(path: '/account/totp' | '/login', target: unknown) {
+  const redirect = totpReturnPath(target);
+  return { path, query: redirect ? { redirect } : {} };
+}
+
 export function totpDestination(server: unknown, local: unknown, hasOrganization: boolean): string {
-  for (const value of [server, local]) {
-    const target = safeInternalRedirect(value, '');
-    if (!target) continue;
-    const path = decodeURIComponent(new URL(target, 'https://bracket-craft.invalid').pathname)
-      .replace(/\/+$/, '').toLowerCase();
-    if (!['/login', '/auth/totp', '/auth/callback'].includes(path)) return target;
-  }
-  return hasOrganization ? '/workspace' : '/organization';
+  return totpReturnPath(server) || totpReturnPath(local) || (hasOrganization ? '/workspace' : '/organization');
 }
 
 export function totpError(cause: unknown) {

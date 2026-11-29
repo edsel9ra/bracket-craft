@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 
 import { completeFirstStep, isTotpRequired, totpDestination, totpError } from '../app/utils/totp.ts';
+import { safeInternalRedirect } from '../app/utils/navigation.ts';
 
 const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
 
@@ -69,4 +70,30 @@ test('054: a challenge error is generic and the role guard only handles its exac
     assert.match(read(`middleware/${route}.ts`), /if \(isTotpRequired\(cause\)\)/);
   }
   assert.match(read('pages/auth/totp.vue'), /onMounted\(load\)/);
+});
+
+test('054 review: role gates retain the internal destination through enrollment and sign-in', async () => {
+  const target = '/workspace/tournaments?q=uno#agenda';
+  for (const [name, destination] of [['auth', target], ['platform', '/admin/users?page=2#active']]) {
+    const source = read(`middleware/${name}.ts`).replace(/^import .*\n/gm, '').replace('export default ', '');
+    const routes: unknown[] = [];
+    const denied = { status: 403, data: { code: 'TOTP_REQUIRED' } };
+    const totpUtils = await import('../app/utils/totp.ts');
+    const middleware = runInNewContext(ts.transpile(source), {
+      ...totpUtils, safeInternalRedirect, defineNuxtRouteMiddleware: (fn: unknown) => fn,
+      useAuthStore: () => ({ userId: 'user', logout: () => assert.fail('unexpected logout') }),
+      useApi: () => ({ organizationId: { value: 'org' }, request: async () => { throw denied; } }),
+      navigateTo: (route: unknown) => routes.push(route),
+    });
+    await middleware({ fullPath: destination });
+    assert.deepEqual(JSON.parse(JSON.stringify(routes[0])), {
+      path: '/account/totp', query: { redirect: destination },
+    });
+  }
+  const { totpRedirect } = await import('../app/utils/totp.ts');
+  assert.deepEqual(totpRedirect('/login', target), { path: '/login', query: { redirect: target } });
+  for (const bad of ['//evil.test/path', '/%6cogin', '/account/totp?redirect=/workspace', undefined]) {
+    assert.deepEqual(totpRedirect('/login', bad), { path: '/login', query: {} });
+  }
+  assert.match(read('pages/account/totp.vue'), /:to="loginDestination"/);
 });
