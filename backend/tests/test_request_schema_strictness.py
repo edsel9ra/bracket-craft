@@ -1265,6 +1265,7 @@ async def test_missing_session_401_precedes_body_in_roster(overrides):
     assert response.json() == {"detail": "Autenticación requerida"}
 
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     after_session = await asgi_request(
         "POST", _ROSTER_PATH, json=invalid_body(CreateRosterPlayerRequest)
     )
@@ -1283,6 +1284,7 @@ async def test_missing_organization_header_400_precedes_body_in_tournament_creat
     """
 
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     response = await asgi_request(
         "POST", _TOURNAMENT_CREATE_PATH, json=invalid_body(CreateTournamentRequest)
     )
@@ -1343,6 +1345,12 @@ class _MembershipResult:
     def scalar_one_or_none(self) -> Any:
         return self._value
 
+    def mappings(self):
+        return self
+
+    def one(self):
+        return self._value
+
 
 class _MembershipSession(_FakeSession):
     """Sesión determinista para ejercer la **dependencia real** de membresía.
@@ -1368,7 +1376,7 @@ class _MembershipSession(_FakeSession):
         if "organization_user_roles" in text_:
             return _MembershipResult(self.ROLE_ROW if self._has_active_role else None)
         if "account_org_totp_blocked" in text_:
-            return _MembershipResult(False)
+            return _MembershipResult({"totp_blocked": False, "session_valid": True})
         return _FakeResult()
 
 
@@ -1386,6 +1394,7 @@ def install_membership_db(
 
     overrides[get_db] = fake_get_db
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     return sessions
 
 

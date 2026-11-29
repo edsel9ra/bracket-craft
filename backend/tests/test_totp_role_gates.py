@@ -6,7 +6,7 @@ import pyotp
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app import main
 from app.core.config import get_settings
@@ -91,6 +91,56 @@ async def test_platform_activation_requirement_preserves_write_distinction(accou
     assert (await client.get("/api/v1/platform/users")).status_code == 200
     write = await client.post("/api/v1/platform/outbox/reprocess", json={"limit": 1})
     assert write.status_code == (200 if role == "platform_admin" else 403)
+
+
+@pytest.mark.parametrize("scope", ["platform", "organization", "socket"])
+async def test_enrollment_after_session_read_does_not_admit_old_session(account, monkeypatch, scope):
+    client, db, _ = account
+    target = await create_organization(db, "owner")
+    await db.execute("INSERT INTO platform_admins (user_id, role_code) VALUES ($1, 'platform_admin')", LOCAL)
+    execute = AsyncSession.execute
+
+    async def enroll():
+        await db.execute("""
+            WITH enrolled AS (
+                INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+                VALUES ($1, decode('01', 'hex'), 0)
+            )
+            UPDATE user_sessions SET revoked_at = clock_timestamp() WHERE user_id = $1 AND revoked_at IS NULL
+        """, LOCAL)
+
+    async def enroll_during_validation(self, statement, *args, **kwargs):
+        query = str(statement)
+        if "JOIN user_sessions s" not in query:
+            return await execute(self, statement, *args, **kwargs)
+        if scope == "socket" and "account_org_totp_blocked" in query:
+            await enroll()
+            return await execute(self, statement, *args, **kwargs)
+        result = await execute(self, statement, *args, **kwargs)
+        if "account_org_totp_blocked" not in query and "account_has_totp" not in query:
+            await enroll()
+        return result
+
+    monkeypatch.setattr(AsyncSession, "execute", enroll_during_validation)
+    if scope != "socket":
+        path = "/api/v1/platform/users" if scope == "platform" else "/api/v1/organizations/current"
+        result = await client.get(path, headers={"X-Organization-ID": str(target)})
+        assert result.status_code == 401
+        return
+    name = await db.fetchval("SELECT current_database()")
+    engine = create_async_engine(make_url(application_database_url()).set(database=name))
+    monkeypatch.setattr(main, "SessionFactory", async_sessionmaker(engine))
+    monkeypatch.setattr(main.sio, "save_session", AsyncMock())
+    monkeypatch.setattr(main.sio, "enter_room", AsyncMock())
+    monkeypatch.setattr(main, "emit_join_resync", AsyncMock())
+    sid = str(uuid4())
+    try:
+        assert await main.connect(sid, {}, {
+            "organization_id": str(target), "token": create_access_token(UUID(LOCAL), UUID(SESSION_A)),
+        }) is False
+    finally:
+        main.connected_socket_sessions.pop(sid, None)
+        await engine.dispose()
 
 
 async def test_private_socket_gate_checks_current_role_even_with_current_fingerprint(account, monkeypatch):

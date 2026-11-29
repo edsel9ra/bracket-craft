@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from migration_helpers import apply_migration, throwaway_database
 
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_session_id
 from app.core.database import set_rls_context
 from app.core.realtime_authorization import RealtimeAuthorizer
 from app.core.realtime_delivery import PrivateDelivery
@@ -639,12 +639,22 @@ async def test_snapshot_adapter_reads_primary_with_real_application_role(flow):
 @pytest.fixture
 async def http_reader(flow):
     api.dependency_overrides.pop(get_auth_context)
+    sessions = {}
 
     async def identity():
         return flow.reader_id
 
+    async def session_id():
+        if flow.reader_id not in sessions:
+            sessions[flow.reader_id] = await flow.admin.fetchval("""
+                INSERT INTO user_sessions (id, user_id, expires_at)
+                VALUES ($1, $2, CURRENT_TIMESTAMP + INTERVAL '1 hour') RETURNING id
+            """, uuid4(), flow.reader_id)
+        return sessions[flow.reader_id]
+
     flow.reader_id = UUID(USER)
     api.dependency_overrides[get_current_user_id] = identity
+    api.dependency_overrides[get_session_id] = session_id
     flow.client.headers['X-Organization-ID'] = ORG
     yield flow
 

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db, set_rls_context
 from app.core.platform import PlatformContext, get_platform_context, load_platform_access, require_platform_write
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_session_id
 from app.modules.platform.schemas import (
     CreateMembershipRequest,
     OutboxReprocessRequest,
@@ -63,9 +63,10 @@ async def _set_active(
 @router.get("/access", response_model=PlatformAccessResponse)
 async def get_platform_access(
     user_id: UUID = Depends(get_current_user_id),
+    session_id: UUID = Depends(get_session_id),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    role_code, blocked = await load_platform_access(db, user_id)
+    role_code, blocked = await load_platform_access(db, user_id, session_id)
     return {"allowed": role_code is not None and not blocked}
 
 

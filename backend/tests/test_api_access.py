@@ -6,7 +6,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.core.database import get_db
 from app.core.roles import ROLE_PRECEDENCE, ROLE_PRECEDENCE_SQL, role_precedence_index
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_session_id
 from app.main import api, app
 from app.modules.invitations import router as invitations_router
 
@@ -60,7 +60,7 @@ class MappingResult:
     def mappings(self):
         return self
 
-    def one_or_none(self):
+    def one(self):
         return self.value
 
 
@@ -81,7 +81,7 @@ class PlatformAccessDatabase:
 
     async def execute(self, statement, *args, **kwargs):
         if "get_platform_admin_context" in str(statement):
-            return MappingResult({"role_code": self.role_code, "totp_blocked": False})
+            return MappingResult({"role_code": self.role_code, "totp_blocked": False, "session_valid": True})
         return EmptyResult()
 
 
@@ -139,11 +139,13 @@ async def test_platform_access_reports_status_without_forbidden(client, role_cod
         yield PlatformAccessDatabase(role_code)
 
     api.dependency_overrides[get_current_user_id] = current_user
+    api.dependency_overrides[get_session_id] = uuid4
     api.dependency_overrides[get_db] = database
     try:
         response = await client.get("/api/v1/platform/access")
     finally:
         api.dependency_overrides.pop(get_current_user_id, None)
+        api.dependency_overrides.pop(get_session_id, None)
         api.dependency_overrides.pop(get_db, None)
 
     assert response.status_code == 200

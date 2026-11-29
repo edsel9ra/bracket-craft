@@ -196,19 +196,12 @@ async def connect(sid, environ, auth):
                           AND s.id = :session_id
                           AND s.revoked_at IS NULL
                           AND s.expires_at > CURRENT_TIMESTAMP
+                          AND fn_verify_user_org_membership(:organization_id)
+                          AND NOT account_org_totp_blocked(:organization_id)
                     """),
-                    {"user_id": str(user_id), "session_id": str(session_id)},
+                    {"user_id": str(user_id), "session_id": str(session_id), "organization_id": str(organization_id)},
                 )
                 if session.scalar_one_or_none() is None:
-                    return False
-                membership = await db.execute(
-                    text("""
-                        SELECT fn_verify_user_org_membership(:organization_id)
-                           AND NOT account_org_totp_blocked(:organization_id)
-                    """),
-                    {"organization_id": str(organization_id)},
-                )
-                if not membership.scalar_one():
                     return False
                 role_fingerprint = await _load_role_fingerprint(db, organization_id, user_id)
                 if role_fingerprint is None:

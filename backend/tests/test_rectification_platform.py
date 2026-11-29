@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.database import set_rls_context
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_session_id
 from app.core.tenancy import AuthContext
 from app.main import api
 from app.modules.rectifications.platform import RectificationPlatformService
@@ -16,6 +16,14 @@ from test_rectification_flow import add_approver, create, database_snapshot, pro
 from test_rectification_flow import flow as flow
 
 pytestmark = pytest.mark.parametrize("flow", [{"schema": 72, "enrolled_owners": True}], indirect=True)
+
+
+async def select_platform_actor(flow, user_id):
+    flow.platform_user = user_id
+    flow.platform_session = await flow.admin.fetchval("""
+        INSERT INTO user_sessions (id, user_id, expires_at)
+        VALUES ($1, $2, CURRENT_TIMESTAMP + INTERVAL '1 hour') RETURNING id
+    """, uuid4(), user_id)
 
 
 @pytest.fixture
@@ -30,7 +38,12 @@ async def platform_flow(flow):
     async def current_user():
         return flow.platform_user
 
+    async def session_id():
+        return flow.platform_session
+
+    await select_platform_actor(flow, flow.platform_user)
     api.dependency_overrides[get_current_user_id] = current_user
+    api.dependency_overrides[get_session_id] = session_id
     yield flow
     api.dependency_overrides.pop(get_current_user_id, None)
 
@@ -170,7 +183,7 @@ async def test_missing_authority_and_other_admin_are_indistinguishable(platform_
     await f.admin.execute("""
         INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step) VALUES ($1, decode('01', 'hex'), 0)
     """, other)
-    f.platform_user = other
+    await select_platform_actor(f, other)
     assert (await f.client.get("/api/v1/platform/rectifications")).json() == []
     assert (await decision(f, request["id"])).status_code == 404
 
@@ -182,7 +195,7 @@ async def authorized_after_create(f, request):
 async def test_self_approval_and_failure_do_not_consume(platform_flow):
     f = platform_flow
     await f.admin.execute("INSERT INTO platform_admins (user_id, role_code) VALUES ($1, 'platform_admin')", USER)
-    f.platform_user = UUID(USER)
+    await select_platform_actor(f, UUID(USER))
     request = (await create(f)).json()
     email = await f.admin.fetchval("SELECT email FROM users WHERE id = $1", USER)
     assert (await grant(f, request["id"], platform_admin_email=email)).status_code == 201
