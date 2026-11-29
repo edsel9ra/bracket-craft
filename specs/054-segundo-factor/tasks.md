@@ -1,6 +1,6 @@
 # Tareas — Spec 054: Segundo factor TOTP (F18)
 
-Estado: borrador pendiente de aprobación expresa, junto con el [plan](plan.md). No iniciar T1 sin esa aprobación.
+Estado: aprobadas el 2026-11-29 («Apruebo el plan y las tareas, empieza por T1»), junto con el [plan](plan.md).
 
 Orden: T1–T6 (bloque A), T7–T10 (bloque B). Cada tarea comienza con las pruebas o comprobaciones en rojo por el comportamiento aún ausente, termina en verde y registra la evidencia. Los nombres de suites nuevas son previstos; para integración usar la BD de pruebas y Redis de `AGENTS.md` (`RUN_DATABASE_TESTS=1`, `REDIS_URL=redis://localhost:6379/0`; `DATABASE_ADMIN_URL` para la prueba de migración).
 

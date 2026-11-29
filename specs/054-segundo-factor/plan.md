@@ -1,6 +1,6 @@
 # Plan — Spec 054: Segundo factor TOTP (F18)
 
-Estado: borrador pendiente de aprobación expresa. Fuente: [spec 054 aprobada](spec.md), incluidas DA-1–DA-4.
+Estado: aprobado el 2026-11-29 («Apruebo el plan y las tareas, empieza por T1»). Fuente: [spec 054 aprobada](spec.md), incluidas DA-1–DA-4.
 
 ## 1. Alcance y bloques
 
