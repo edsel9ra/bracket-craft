@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { setTimeout } from 'node:timers/promises';
 import { expect, type Browser, type BrowserContext } from '@playwright/test';
 import { demoApiBase } from './demo.ts';
+import { nextDemoCode } from './totpCodes.ts';
 
 const directory = fileURLToPath(new URL('../.auth/realtime/', import.meta.url));
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
@@ -10,6 +12,7 @@ const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 export interface Tenant {
   organization_id: string; tournament_id: string; match_id: string; open_match_id: string;
   owner_email: string; reader_email: string; password: string;
+  first_totp_step: number;
 }
 
 export async function login(browser: Browser, tenant: Tenant, reader = false) {
@@ -17,11 +20,28 @@ export async function login(browser: Browser, tenant: Tenant, reader = false) {
   await context.request.get(`${demoApiBase()}/auth/csrf`);
   const csrf = (await context.cookies()).find(row => row.name === 'bc_csrf_token');
   expect(csrf).toBeDefined();
-  const response = await context.request.post(`${demoApiBase()}/auth/login`, {
-    headers: { 'X-CSRF-Token': decodeURIComponent(csrf!.value), Origin: baseURL },
-    data: { email: reader ? tenant.reader_email : tenant.owner_email, password: tenant.password },
+  const headers = { 'X-CSRF-Token': decodeURIComponent(csrf!.value), Origin: baseURL };
+  const email = reader ? tenant.reader_email : tenant.owner_email;
+  const first = await context.request.post(`${demoApiBase()}/auth/login`, {
+    headers,
+    data: { email, password: tenant.password },
   });
-  expect(response.status(), 'real session login').toBe(200);
+  expect(first.status(), 'real session requires a second factor').toBe(202);
+  const verify = async () => {
+    const code = await nextDemoCode(email, tenant.first_totp_step);
+    return context.request.post(`${demoApiBase()}/auth/totp/challenge/verify`, {
+      headers, data: { proof: { type: 'totp', code } },
+    });
+  };
+  let response = await verify();
+  if (response.status() === 429) {
+    const wait = Number(response.headers()['retry-after']);
+    expect(wait, 'bounded TOTP Retry-After').toBeGreaterThan(0);
+    expect(wait, 'bounded TOTP Retry-After').toBeLessThanOrEqual(60);
+    await setTimeout(wait * 1_000);
+    response = await verify();
+  }
+  expect(response.status(), 'real session after second factor').toBe(200);
   const identity = await response.json() as { user_id: string };
   await context.addCookies([
     { name: 'bc_organization_id', value: tenant.organization_id, url: baseURL },

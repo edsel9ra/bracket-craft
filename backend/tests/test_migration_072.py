@@ -29,8 +29,9 @@ async def test_072_platform_status_change_requires_active_platform_admin(databas
             await db.execute("SET LOCAL ROLE bracket_app")
             await db.execute("SELECT set_config('app.current_user_id', $1, true)", str(actor))
             with pytest.raises(asyncpg.InsufficientPrivilegeError) as denied:
-                await db.fetchval("SELECT platform_set_user_active($1, true)", LOCAL)
+                await db.fetchval("SELECT platform_set_user_active($1, false)", LOCAL)
             assert denied.value.sqlstate == "42501"
+        assert await db.fetchval("SELECT is_active FROM users WHERE id = $1", LOCAL)
 
 
 async def test_072_fresh_schema_keeps_account_tables_private(database_admin_url):

@@ -23,7 +23,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; detalle histórico en 
 - 036-partido-en-vivo CERRADA: T1–T84 en #80–#86; F1 aceptada por el usuario el 2026-11-15 («Acepto F1»). Sin despliegue productivo acreditado; rollback post-F1 no soportado (`docs/despliegue-partido-en-vivo.md`).
 
 ## Pendiente
-- Spec 054: T7–T8 verdes (1327 pruebas, 1 omitida; lint/typecheck/build), reto local/Google por cookie, navegación de rol, gestión y recuperación. Sigue T9 (seed y navegador real).
+- Spec 054: T7–T8 verdes (1327 pruebas, 1 omitida; lint/typecheck/build). T9: seed demo solo desarrollo, conserva factores existentes y avisa cuando se requiere una base demo limpia; el E2E usa TOTP real sin repetir intervalos. Focalizado TOTP en Chromium: 5 verdes. Pendiente una corrida integral válida: 183/184 aprobados antes de `run-time-exceeded` (960 s); evidencia en tasks.md.
 
 ## Historial de fases 036
 - F1: aprobaciones, migraciones 056–059, bloques A1–C1 (#79–#85), revisiones, resultados de CI y límites de verificación en `specs/036-partido-en-vivo/tasks.md` y git; el cierre aceptado consta en «Spec activa».

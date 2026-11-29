@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 const storageState = fileURLToPath(new URL('./.auth/state.json', import.meta.url));
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 
 export default defineConfig({
   testDir: './e2e',
@@ -42,7 +43,7 @@ export default defineConfig({
     },
     {
       name: 'public',
-      testMatch: /(?:realtime-public|public-polish|theme-public|password-recovery|public-seo|email-verification)\.spec\.ts/,
+      testMatch: /(?:realtime-public|public-polish|theme-public|password-recovery|public-seo|email-verification|totp)\.spec\.ts/,
       dependencies: ['setup'],
       use: { storageState },
     },

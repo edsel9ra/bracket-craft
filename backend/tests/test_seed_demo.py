@@ -4,12 +4,15 @@ from dataclasses import replace
 from datetime import date
 from uuid import UUID, uuid4
 
+import pyotp
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
+from app.core.development_credentials import DEVELOPMENT_TOTP_SEED
 from app.modules.matches.formations import FORMATION_SLOTS
+from app.modules.totp import service as totp_service
 from db_helpers import create_tenant_owner
 from scripts import seed_demo
 from scripts.seed_demo import (
@@ -151,6 +154,48 @@ async def test_demo_approver_is_distinct_idempotent_and_can_approve(database_adm
               AND rd.code = 'administrator'
               AND rd.system_permissions ? 'APPROVE_MATCH_REPORT_RECTIFICATION'
         """), {"user_id": str(first), "organization_id": str(tenant.organization_id)}) == 1
+
+
+@pytest.mark.parametrize("previous_step", [False, True])
+async def test_demo_totp_preserves_existing_factor(database_admin_url, monkeypatch, capsys, previous_step):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("TOTP_SECRET_KEY", "test-fixture-only-" * 3)
+    get_settings.cache_clear()
+    try:
+        async with _administrator_transaction(database_admin_url) as session:
+            async with session.begin():
+                await session.execute(text("SET LOCAL ROLE bracket_app"))
+                user_id = await seed_demo._ensure_demo_user(session, email=f"demo-{uuid4()}@example.test")
+            await seed_demo._ensure_demo_totp(session, user_id, "owner", previous_step=previous_step)
+            await seed_demo._ensure_demo_totp(session, user_id, "owner")
+            assert not capsys.readouterr().err
+            async with session.begin():
+                await session.execute(text("RESET ROLE"))
+                await session.execute(text("""
+                    UPDATE account_totp_factors
+                    SET secret_encrypted = pgp_sym_encrypt('external-factor', :key), last_step = 0
+                    WHERE user_id = :user_id
+                """), {"user_id": user_id, "key": get_settings().totp_secret_key.get_secret_value()})
+                await session.execute(text("SET LOCAL ROLE bracket_app"))
+            await seed_demo._ensure_demo_totp(session, user_id, "owner")
+            assert "base demo limpia" in capsys.readouterr().err
+            async with session.begin():
+                await session.execute(text("RESET ROLE"))
+                assert await session.scalar(text("""
+                    SELECT pgp_sym_decrypt(secret_encrypted, :key) FROM account_totp_factors WHERE user_id = :user_id
+                """), {"key": get_settings().totp_secret_key.get_secret_value(), "user_id": user_id}) == "external-factor"
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_demo_totp_rejects_non_development(monkeypatch):
+    settings = get_settings().model_copy(update={"app_env": "production"})
+    monkeypatch.setattr(seed_demo, "get_settings", lambda: settings)
+    with pytest.raises(RuntimeError, match="solo puede configurarse en desarrollo"):
+        await seed_demo._ensure_demo_totp(None, uuid4(), "owner")
+    monkeypatch.setattr(totp_service, "get_settings", lambda: settings)
+    code = pyotp.TOTP(DEVELOPMENT_TOTP_SEED).now()
+    assert totp_service._accepted_totp_step(DEVELOPMENT_TOTP_SEED, code, None) is None
 
 
 async def _create_tournament_with_team(

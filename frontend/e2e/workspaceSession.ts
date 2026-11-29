@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { demoCredentials, type DemoCredentials } from './demo.ts';
-import { E2E_LABELS, labelText } from './labels.ts';
+import { E2E_LABELS, E2E_LOCALE, type E2ELocale, labelText } from './labels.ts';
+import { nextDemoCode } from './totpCodes.ts';
 
 const SETUP_TIMEOUT_MS = 120_000;
 
@@ -11,13 +12,24 @@ export async function waitForHydration(page: Page): Promise<void> {
   }, undefined, { timeout: SETUP_TIMEOUT_MS });
 }
 
-export async function signIn(page: Page, credentials: DemoCredentials = demoCredentials()): Promise<void> {
+export async function firstStep(page: Page, credentials: DemoCredentials, locale: E2ELocale = E2E_LOCALE): Promise<void> {
   page.setDefaultNavigationTimeout(SETUP_TIMEOUT_MS);
   await page.goto('/login', { waitUntil: 'load' });
   await waitForHydration(page);
-  await page.getByLabel(labelText(E2E_LABELS.loginEmail), { exact: true }).fill(credentials.email);
-  await page.getByLabel(labelText(E2E_LABELS.loginPassword), { exact: true }).fill(credentials.password);
-  await page.getByRole('button', { name: labelText(E2E_LABELS.loginSubmit), exact: true }).click();
+  await page.getByLabel(labelText(E2E_LABELS.loginEmail, locale), { exact: true }).fill(credentials.email);
+  await page.getByLabel(labelText(E2E_LABELS.loginPassword, locale), { exact: true }).fill(credentials.password);
+  await page.getByRole('button', { name: labelText(E2E_LABELS.loginSubmit, locale), exact: true }).click();
+}
+
+export async function signIn(page: Page, credentials: DemoCredentials = demoCredentials()): Promise<void> {
+  await firstStep(page, credentials);
+  await expect(page).toHaveURL(/\/(?:auth\/totp|workspace)(?:\?|$)/, { timeout: SETUP_TIMEOUT_MS });
+  if (new URL(page.url()).pathname === '/auth/totp') {
+    const input = page.getByLabel(labelText(E2E_LABELS.totpCode), { exact: true });
+    await expect(input).toBeVisible();
+    await input.fill(await nextDemoCode(credentials.email));
+    await input.press('Enter');
+  }
   await expect(page).toHaveURL(/\/workspace(?:\?|$)/, { timeout: SETUP_TIMEOUT_MS });
 }
 
