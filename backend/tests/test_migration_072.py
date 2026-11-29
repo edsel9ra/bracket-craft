@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import asyncpg
 import pytest
@@ -17,6 +18,19 @@ from test_migration_062 import (
 
 
 TABLES = ("account_totp_factors", "account_totp_setups", "account_totp_attempts", "account_totp_recovery_codes")
+
+
+async def test_072_platform_status_change_requires_active_platform_admin(database_admin_url):
+    async with throwaway_database(database_admin_url, last=72) as db:
+        await db.execute(SEED_SQL)
+        actor = uuid4()
+        await db.execute("INSERT INTO users (id, email, full_name) VALUES ($1, 'member@example.test', 'Member')", actor)
+        async with db.transaction():
+            await db.execute("SET LOCAL ROLE bracket_app")
+            await db.execute("SELECT set_config('app.current_user_id', $1, true)", str(actor))
+            with pytest.raises(asyncpg.InsufficientPrivilegeError) as denied:
+                await db.fetchval("SELECT platform_set_user_active($1, true)", LOCAL)
+            assert denied.value.sqlstate == "42501"
 
 
 async def test_072_fresh_schema_keeps_account_tables_private(database_admin_url):

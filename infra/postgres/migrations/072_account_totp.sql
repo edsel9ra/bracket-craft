@@ -405,7 +405,7 @@ DECLARE
     v_actor_id UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
     v_old_active BOOLEAN;
 BEGIN
-    IF public.fn_platform_actor_role() <> 'platform_admin' THEN
+    IF public.fn_platform_actor_role() IS DISTINCT FROM 'platform_admin' THEN
         RAISE EXCEPTION 'Permiso de plataforma requerido' USING ERRCODE = '42501';
     END IF;
     IF p_target_user_id = v_actor_id AND p_is_active = FALSE THEN
