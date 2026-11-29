@@ -1,6 +1,6 @@
 # Spec 054 — Segundo factor TOTP (F18)
 
-Estado: borrador, pendiente de aprobación expresa. DA-1–DA-4 resueltas el 2026-11-29 («Todas (a)»). Retomada el 2026-11-29 («Sigue con la siguiente función de la P4»). F18 continúa el bloque P4 de `docs/informe-funciones-adicionales.md` después de F20 (spec 053).
+Estado: aprobada el 2026-11-29 («Apruebo la spec 054»). DA-1–DA-4 resueltas el 2026-11-29 («Todas (a)»). Retomada el 2026-11-29 («Sigue con la siguiente función de la P4»). F18 continúa el bloque P4 de `docs/informe-funciones-adicionales.md` después de F20 (spec 053).
 
 ## Decisiones del usuario (2026-11-29)
 
