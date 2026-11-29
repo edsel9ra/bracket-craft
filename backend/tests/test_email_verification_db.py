@@ -364,6 +364,7 @@ async def test_confirmation_rejects_unusable_proofs_without_writing(db_071):
 
 
 async def test_google_signup_stores_the_current_proof_without_a_password(db_071, sessions):
+    await apply_migration(db_071, 72)
     person = GoogleIdentity("google-new", "New.Google@Example.test", True, "New Google")
     async with sessions() as session:
         result = await resolve_login(session, person)
@@ -377,6 +378,7 @@ async def test_google_signup_stores_the_current_proof_without_a_password(db_071,
 
 
 async def test_linked_google_login_requires_a_current_matching_proof_and_invalidates_pending_links(db_071, sessions):
+    await apply_migration(db_071, 72)
     await db_071.execute(
         "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'google', 'legacy-google')", GOOGLE,
     )

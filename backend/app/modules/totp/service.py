@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import set_rls_context
 from app.core.security import create_user_session, verify_password
+from app.modules.identity.google_claims import validate_return_destination
 from app.modules.organizations.ordering import ordered_organizations
 from app.modules.totp import policy
 from app.modules.totp.schemas import ChallengeSession, RecoveryProof, SecondFactorProof, SetupMaterial, TotpStatus
@@ -53,17 +54,19 @@ async def get_status(db: AsyncSession, user_id: UUID, session_id: UUID) -> TotpS
         )).mappings().one_or_none()
         if row is None:
             raise TotpInvalid()
-        return TotpStatus(**row, google_reauth_ready=False)
+        return TotpStatus(**row)
 
 
-async def start_setup(db: AsyncSession, user_id: UUID, session_id: UUID, password: str) -> SetupMaterial:
+async def start_setup(db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None) -> SetupMaterial:
     key = _encryption_key()
-    async with _account_transaction(db, user_id):
-        password_hash = (await db.execute(
-            text("SELECT password_hash FROM public.users WHERE id = :user_id AND is_active"), {"user_id": user_id}
-        )).scalar_one_or_none()
-    if password_hash is None or not await asyncio.to_thread(verify_password, password, password_hash):
-        raise TotpInvalid()
+    password_hash = None
+    if password is not None:
+        async with _account_transaction(db, user_id):
+            password_hash = (await db.execute(
+                text("SELECT password_hash FROM public.users WHERE id = :user_id AND is_active"), {"user_id": user_id}
+            )).scalar_one_or_none()
+        if password_hash is None or not await asyncio.to_thread(verify_password, password, password_hash):
+            raise TotpInvalid()
 
     secret = pyotp.random_base32()
     async with _account_transaction(db, user_id):
@@ -116,30 +119,50 @@ async def start_local_login(db: AsyncSession, password_hash: str) -> tuple[bool,
     return pending is not None, token if pending else None
 
 
-async def local_login_target(db: AsyncSession, digest: str | None) -> UUID | None:
+async def start_google_login(
+    db: AsyncSession, subject: str, destination: str | None, presented_session: UUID | None,
+) -> tuple[bool, str | None]:
+    token = secrets.token_urlsafe(32)
+    pending = (await db.execute(
+        text("SELECT public.start_google_totp_login(:subject, :digest, :ttl, :destination, :presented)"),
+        {"subject": subject, "digest": policy.challenge_digest(token), "ttl": policy.CHALLENGE_TTL_SECONDS,
+         "destination": destination, "presented": presented_session},
+    )).scalar_one()
+    return pending is not None, token if pending else None
+
+
+async def record_google_reauth(db: AsyncSession, user_id: UUID, session_id: UUID, subject: str, digest: str) -> bool:
+    async with _account_transaction(db, user_id):
+        return (await db.execute(
+            text("SELECT public.record_google_totp_reauth(:session_id, :subject, :digest, :ttl)"),
+            {"session_id": session_id, "subject": subject, "digest": digest, "ttl": policy.CHALLENGE_TTL_SECONDS},
+        )).scalar_one()
+
+
+async def login_target(db: AsyncSession, digest: str | None) -> UUID | None:
     if digest is None:
         return None
     async with _account_transaction(db, None):
         return (await db.execute(
-            text("SELECT public.local_totp_login_target(:digest)"), {"digest": digest}
+            text("SELECT public.totp_login_target(:digest)"), {"digest": digest}
         )).scalar_one()
 
 
-async def local_login_valid(db: AsyncSession, digest: str) -> bool:
+async def login_valid(db: AsyncSession, digest: str) -> bool:
     async with _account_transaction(db, None):
         return (await db.execute(
-            text("SELECT public.local_totp_login_valid(:digest)"), {"digest": digest}
+            text("SELECT public.totp_login_valid(:digest)"), {"digest": digest}
         )).scalar_one()
 
 
-async def verify_local_login(
+async def verify_login(
     db: AsyncSession, user_id: UUID, digest: str, proof: SecondFactorProof,
 ) -> tuple[ChallengeSession, str]:
     code = proof.code.get_secret_value()
     key = None if isinstance(proof, RecoveryProof) else _encryption_key()
     async with _account_transaction(db, user_id):
         factor = (await db.execute(
-            text("SELECT * FROM public.lock_local_totp_login(:digest, :key)"), {"digest": digest, "key": key}
+            text("SELECT * FROM public.lock_totp_login(:digest, :key)"), {"digest": digest, "key": key}
         )).mappings().one_or_none()
         if factor is None:
             raise TotpInvalid()
@@ -151,7 +174,7 @@ async def verify_local_login(
                 raise TotpInvalid()
             code_digest = None
         completed = (await db.execute(
-            text("SELECT public.finish_local_totp_login(:digest, :step, :code_digest)"),
+            text("SELECT public.finish_totp_login(:digest, :step, :code_digest)"),
             {"digest": digest, "step": step, "code_digest": code_digest},
         )).scalar_one()
         if not completed:
@@ -159,10 +182,17 @@ async def verify_local_login(
         organizations = (await db.execute(text("SELECT id, name FROM list_user_organizations()"))).mappings().all()
         ordered = ordered_organizations(organizations)
         organization_id = str(ordered[0]["id"]) if ordered else None
+        destination = None
+        if factor["google_login"]:
+            destination = validate_return_destination(factor["return_destination"]) or (
+                "/workspace" if organization_id else "/organization"
+            )
         access_token = await create_user_session(db, user_id)
-    return ChallengeSession(user_id=str(user_id), organization_id=organization_id), access_token
+    return ChallengeSession(
+        user_id=str(user_id), organization_id=organization_id, return_destination=destination,
+    ), access_token
 
 
-async def cancel_local_login(db: AsyncSession, digest: str) -> None:
+async def cancel_login(db: AsyncSession, digest: str) -> None:
     async with _account_transaction(db, None):
-        await db.execute(text("SELECT public.cancel_local_totp_login(:digest)"), {"digest": digest})
+        await db.execute(text("SELECT public.cancel_totp_login(:digest)"), {"digest": digest})

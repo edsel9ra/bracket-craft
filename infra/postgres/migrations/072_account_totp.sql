@@ -221,7 +221,7 @@ REVOKE ALL ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) FROM 
 GRANT EXECUTE ON FUNCTION public.purge_account_totp_pending(TIMESTAMPTZ, INT) TO bracket_app;
 
 CREATE FUNCTION public.account_totp_status(p_session UUID)
-RETURNS TABLE (active BOOLEAN, required BOOLEAN, setup_pending BOOLEAN)
+RETURNS TABLE (active BOOLEAN, required BOOLEAN, setup_pending BOOLEAN, google_reauth_ready BOOLEAN)
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
@@ -242,7 +242,13 @@ AS $$
            EXISTS (
                SELECT 1 FROM public.account_totp_setups s
                WHERE s.user_id = u.id AND s.session_id = p_session AND s.expires_at > statement_timestamp()
-                 AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+                 AND s.totp_generation = u.totp_generation
+                 AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
+           ),
+           EXISTS (
+               SELECT 1 FROM public.account_totp_attempts a
+               WHERE a.user_id = u.id AND a.session_id = p_session AND a.purpose = 'reauth'
+                 AND a.totp_generation = u.totp_generation AND a.expires_at > statement_timestamp()
            )
     FROM public.users u
     JOIN public.user_sessions us ON us.user_id = u.id AND us.id = p_session
@@ -284,23 +290,35 @@ AS $$
 DECLARE
     v_user UUID := public.lock_account_totp_session(p_session);
     v_account RECORD;
+    v_identity UUID;
     v_now TIMESTAMPTZ := clock_timestamp();
 BEGIN
     SELECT email, password_generation, totp_generation INTO v_account
     FROM public.users
-    WHERE id = v_user AND password_hash = p_password_hash;
+    WHERE id = v_user AND (p_password_hash IS NULL OR password_hash = p_password_hash);
     IF NOT FOUND OR EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user) THEN
         RETURN NULL;
     END IF;
+    IF p_password_hash IS NULL THEN
+        DELETE FROM public.account_totp_attempts
+        WHERE user_id = v_user AND session_id = p_session AND purpose = 'reauth'
+          AND totp_generation = v_account.totp_generation AND expires_at > v_now
+        RETURNING google_identity_id INTO v_identity;
+        IF v_identity IS NULL THEN
+            RETURN NULL;
+        END IF;
+    END IF;
     INSERT INTO public.account_totp_setups (
-        user_id, secret_encrypted, password_generation, totp_generation, session_id, created_at, expires_at
+        user_id, secret_encrypted, password_generation, google_identity_id, totp_generation, session_id,
+        created_at, expires_at
     ) VALUES (
-        v_user, public.pgp_sym_encrypt(p_secret, p_key), v_account.password_generation,
+        v_user, public.pgp_sym_encrypt(p_secret, p_key),
+        CASE WHEN p_password_hash IS NOT NULL THEN v_account.password_generation END, v_identity,
         v_account.totp_generation, p_session, v_now, v_now + make_interval(secs => p_ttl)
     ) ON CONFLICT (user_id) DO UPDATE SET
         secret_encrypted = EXCLUDED.secret_encrypted,
         password_generation = EXCLUDED.password_generation,
-        google_identity_id = NULL,
+        google_identity_id = EXCLUDED.google_identity_id,
         totp_generation = EXCLUDED.totp_generation,
         session_id = EXCLUDED.session_id,
         attempt_digest = NULL,
@@ -324,7 +342,8 @@ BEGIN
     FROM public.account_totp_setups s
     JOIN public.users u ON u.id = s.user_id
     WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > clock_timestamp()
-      AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+      AND s.totp_generation = u.totp_generation
+      AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user)
     FOR UPDATE OF s;
     RETURN public.pgp_sym_decrypt(v_secret, p_key);
@@ -349,7 +368,8 @@ BEGIN
     FROM public.account_totp_setups s
     JOIN public.users u ON u.id = s.user_id
     WHERE s.user_id = v_user AND s.session_id = p_session AND s.expires_at > v_now
-      AND s.password_generation = u.password_generation AND s.totp_generation = u.totp_generation
+      AND s.totp_generation = u.totp_generation
+      AND (s.password_generation = u.password_generation OR s.google_identity_id IS NOT NULL)
     ON CONFLICT (user_id) DO NOTHING;
     IF NOT FOUND THEN
         RETURN FALSE;
@@ -420,7 +440,75 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.local_totp_login_target(p_digest TEXT)
+CREATE FUNCTION public.start_google_totp_login(
+    p_subject TEXT, p_digest TEXT, p_ttl INT, p_destination TEXT, p_presented UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_generation BIGINT;
+    v_identity UUID;
+    v_now TIMESTAMPTZ;
+BEGIN
+    SELECT totp_generation INTO v_generation FROM public.users
+    WHERE id = v_user AND is_active FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    SELECT id INTO v_identity FROM public.auth_identities
+    WHERE user_id = v_user AND provider = 'google' AND provider_subject = p_subject
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.account_totp_factors WHERE user_id = v_user) THEN
+        RETURN FALSE;
+    END IF;
+    v_now := clock_timestamp();
+    INSERT INTO public.account_totp_attempts (
+        token_digest, user_id, purpose, google_identity_id, totp_generation,
+        presented_session_id, return_destination, created_at, expires_at
+    ) VALUES (
+        p_digest, v_user, 'login', v_identity, v_generation,
+        (SELECT id FROM public.user_sessions WHERE id = p_presented), p_destination,
+        v_now, v_now + make_interval(secs => p_ttl)
+    );
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.record_google_totp_reauth(p_session UUID, p_subject TEXT, p_digest TEXT, p_ttl INT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_identity UUID;
+    v_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+    SELECT id INTO v_identity FROM public.auth_identities
+    WHERE user_id = v_user AND provider = 'google' AND provider_subject = p_subject
+    FOR SHARE;
+    IF v_identity IS NULL THEN
+        RETURN FALSE;
+    END IF;
+    DELETE FROM public.account_totp_attempts WHERE user_id = v_user AND session_id = p_session AND purpose = 'reauth';
+    INSERT INTO public.account_totp_attempts (
+        token_digest, user_id, purpose, google_identity_id, totp_generation, session_id, created_at, expires_at
+    )
+    SELECT p_digest, id, 'reauth', v_identity, totp_generation, p_session, v_now, v_now + make_interval(secs => p_ttl)
+    FROM public.users WHERE id = v_user;
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.totp_login_target(p_digest TEXT)
 RETURNS UUID
 LANGUAGE SQL
 STABLE
@@ -428,10 +516,10 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
     SELECT user_id FROM public.account_totp_attempts
-    WHERE token_digest = p_digest AND purpose = 'login' AND password_generation IS NOT NULL;
+    WHERE token_digest = p_digest AND purpose = 'login';
 $$;
 
-CREATE FUNCTION public.local_totp_login_valid(p_digest TEXT)
+CREATE FUNCTION public.totp_login_valid(p_digest TEXT)
 RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
@@ -441,15 +529,17 @@ AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.account_totp_attempts a
-        JOIN public.users u ON u.id = a.user_id AND u.is_active AND u.password_hash IS NOT NULL
+        JOIN public.users u ON u.id = a.user_id AND u.is_active
         JOIN public.account_totp_factors f ON f.user_id = u.id
         WHERE a.token_digest = p_digest AND a.purpose = 'login' AND a.expires_at > statement_timestamp()
-          AND a.password_generation = u.password_generation AND a.totp_generation = u.totp_generation
+          AND a.totp_generation = u.totp_generation
+          AND (a.password_generation = u.password_generation AND u.password_hash IS NOT NULL
+               OR a.google_identity_id IS NOT NULL)
     );
 $$;
 
-CREATE FUNCTION public.lock_local_totp_login(p_digest TEXT, p_key TEXT)
-RETURNS TABLE (secret TEXT, last_step BIGINT)
+CREATE FUNCTION public.lock_totp_login(p_digest TEXT, p_key TEXT)
+RETURNS TABLE (secret TEXT, last_step BIGINT, google_login BOOLEAN, return_destination TEXT)
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public
@@ -458,24 +548,27 @@ DECLARE
     v_user UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
 BEGIN
     PERFORM 1 FROM public.users
-    WHERE id = v_user AND is_active AND password_hash IS NOT NULL
+    WHERE id = v_user AND is_active
     FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RETURN;
     END IF;
     RETURN QUERY
-    SELECT public.pgp_sym_decrypt(f.secret_encrypted, p_key), f.last_step
+    SELECT public.pgp_sym_decrypt(f.secret_encrypted, p_key), f.last_step,
+           a.google_identity_id IS NOT NULL, a.return_destination
     FROM public.account_totp_attempts a
     JOIN public.users u ON u.id = a.user_id
     JOIN public.account_totp_factors f ON f.user_id = u.id
     WHERE a.token_digest = p_digest AND a.user_id = v_user AND a.purpose = 'login'
       AND a.expires_at > clock_timestamp()
-      AND a.password_generation = u.password_generation AND a.totp_generation = u.totp_generation
+      AND a.totp_generation = u.totp_generation
+      AND (a.password_generation = u.password_generation AND u.password_hash IS NOT NULL
+           OR a.google_identity_id IS NOT NULL)
     FOR UPDATE OF a, f;
 END;
 $$;
 
-CREATE FUNCTION public.finish_local_totp_login(p_digest TEXT, p_step BIGINT, p_code_digest TEXT)
+CREATE FUNCTION public.finish_totp_login(p_digest TEXT, p_step BIGINT, p_code_digest TEXT)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -487,7 +580,7 @@ BEGIN
     IF (p_step IS NULL) = (p_code_digest IS NULL) THEN
         RETURN FALSE;
     END IF;
-    PERFORM 1 FROM public.lock_local_totp_login(p_digest, NULL);
+    PERFORM 1 FROM public.lock_totp_login(p_digest, NULL);
     IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
@@ -505,24 +598,29 @@ BEGIN
     IF p_code_digest IS NOT NULL THEN
         INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'totp_recovery_code_used');
     END IF;
+    UPDATE public.user_sessions SET revoked_at = clock_timestamp()
+    WHERE id = (SELECT presented_session_id FROM public.account_totp_attempts WHERE token_digest = p_digest)
+      AND revoked_at IS NULL;
     DELETE FROM public.account_totp_attempts WHERE token_digest = p_digest AND user_id = v_user;
     RETURN TRUE;
 END;
 $$;
 
-CREATE FUNCTION public.cancel_local_totp_login(p_digest TEXT)
+CREATE FUNCTION public.cancel_totp_login(p_digest TEXT)
 RETURNS VOID
 LANGUAGE SQL
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $$
     DELETE FROM public.account_totp_attempts
-    WHERE token_digest = p_digest AND purpose = 'login' AND password_generation IS NOT NULL;
+    WHERE token_digest = p_digest AND purpose = 'login';
 $$;
 
-REVOKE ALL ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT), public.local_totp_login_target(TEXT),
-    public.local_totp_login_valid(TEXT), public.lock_local_totp_login(TEXT, TEXT),
-    public.finish_local_totp_login(TEXT, BIGINT, TEXT), public.cancel_local_totp_login(TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT), public.local_totp_login_target(TEXT),
-    public.local_totp_login_valid(TEXT), public.lock_local_totp_login(TEXT, TEXT),
-    public.finish_local_totp_login(TEXT, BIGINT, TEXT), public.cancel_local_totp_login(TEXT) TO bracket_app;
+REVOKE ALL ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT),
+    public.start_google_totp_login(TEXT, TEXT, INT, TEXT, UUID), public.record_google_totp_reauth(UUID, TEXT, TEXT, INT),
+    public.totp_login_target(TEXT), public.totp_login_valid(TEXT), public.lock_totp_login(TEXT, TEXT),
+    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_login(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.start_local_totp_login(TEXT, TEXT, INT),
+    public.start_google_totp_login(TEXT, TEXT, INT, TEXT, UUID), public.record_google_totp_reauth(UUID, TEXT, TEXT, INT),
+    public.totp_login_target(TEXT), public.totp_login_valid(TEXT), public.lock_totp_login(TEXT, TEXT),
+    public.finish_totp_login(TEXT, BIGINT, TEXT), public.cancel_totp_login(TEXT) TO bracket_app;

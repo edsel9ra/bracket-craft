@@ -14,6 +14,7 @@ from app.modules.totp.schemas import (
     ChallengeSession,
     ChallengeStatus,
     ChallengeVerification,
+    PasswordProof,
     RecoveryCodes,
     SetupConfirmation,
     SetupMaterial,
@@ -32,7 +33,7 @@ def _challenge_digest(request: Request) -> str | None:
 @router.get("/challenge")
 async def challenge_status(request: Request, db: AsyncSession = Depends(get_db)) -> ChallengeStatus:
     digest = _challenge_digest(request)
-    if digest is None or not await service.local_login_valid(db, digest):
+    if digest is None or not await service.login_valid(db, digest):
         raise service.TotpInvalid()
     return ChallengeStatus(step="verify")
 
@@ -43,14 +44,14 @@ async def verify_challenge(
 ) -> ChallengeSession:
     digest = _challenge_digest(request)
     try:
-        user_id = await service.local_login_target(db, digest)
+        user_id = await service.login_target(db, digest)
     except HTTPException:
         await enforce_rate_limit(request, "totp", 5, 60)
         raise
     await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(user_id) if user_id else None)
     if user_id is None or digest is None:
         raise service.TotpInvalid()
-    result, access_token = await service.verify_local_login(db, user_id, digest, payload.proof)
+    result, access_token = await service.verify_login(db, user_id, digest, payload.proof)
     set_auth_cookie(response, access_token)
     clear_challenge_cookie(response)
     return result
@@ -60,7 +61,7 @@ async def verify_challenge(
 async def cancel_challenge(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
     digest = _challenge_digest(request)
     if digest is not None:
-        await service.cancel_local_login(db, digest)
+        await service.cancel_login(db, digest)
     response = Response(status_code=204)
     clear_challenge_cookie(response)
     return response
@@ -82,7 +83,8 @@ async def start_setup(
     session_id: UUID = Depends(get_session_id),
     db: AsyncSession = Depends(get_db),
 ) -> SetupMaterial:
-    return await service.start_setup(db, user_id, session_id, payload.first.password.get_secret_value())
+    password = payload.first.password.get_secret_value() if isinstance(payload.first, PasswordProof) else None
+    return await service.start_setup(db, user_id, session_id, password)
 
 
 @router.post("/setup/confirm")

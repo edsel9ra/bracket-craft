@@ -3,11 +3,11 @@
 Barrido de comportamiento **puro** (sin base de datos, sin red, sin reloj; plan
 §4 y §7): recorre ``app.main.api``, deriva las operaciones con cuerpo JSON y las
 compara con el inventario literal de **58** operaciones (**52** modelos de
-primer nivel, con **22** anidados), excluyendo las **3** operaciones multipart.
+primer nivel, con **23** anidados), excluyendo las **3** operaciones multipart.
 
 T4 convierte el barrido en la garantía completa: ``STRICT_MODELS`` deja de ser
 una lista escrita a mano y pasa a ser el **conjunto derivado** de los modelos
-alcanzables desde el barrido, recursivamente (**74**), y ese mismo conjunto es
+alcanzables desde el barrido, recursivamente (**75**), y ese mismo conjunto es
 el que se prueba —biyección con el inventario literal en ambos sentidos,
 bandera ``extra="forbid"`` y rechazo ``extra_forbidden`` con el valor
 conservado solo dentro del error de Pydantic—. Tres salvaguardas fallan con
@@ -44,7 +44,15 @@ from app.core.security import get_current_user_id, get_session_id
 from app.core.tenancy import AuthContext, get_auth_context
 from app.main import api
 from app.modules.email_verification.schemas import EmailVerificationConfirmation
-from app.modules.totp.schemas import ChallengeVerification, PasswordProof, RecoveryProof, SetupConfirmation, SetupRequest, TotpProof
+from app.modules.totp.schemas import (
+    ChallengeVerification,
+    GoogleReauthProof,
+    PasswordProof,
+    RecoveryProof,
+    SetupConfirmation,
+    SetupRequest,
+    TotpProof,
+)
 from app.modules.identity.schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -319,12 +327,13 @@ EXPECTED_NESTED_MODELS: set[str] = {
     "sanction_appeals.schemas.PrejudiceRequest",
     "stage_advancement.schemas.SlotOriginIn",
     "totp.schemas.PasswordProof",
+    "totp.schemas.GoogleReauthProof",
     "totp.schemas.RecoveryProof",
     "totp.schemas.TotpProof",
 }
 
-# Ancla literal de las 74 referencias alcanzables desde el inventario: las 52
-# de primer nivel (las de EXPECTED_OPERATIONS) más las 22 anidadas. Contra este
+# Ancla literal de las 75 referencias alcanzables desde el inventario: las 52
+# de primer nivel (las de EXPECTED_OPERATIONS) más las 23 anidadas. Contra este
 # conjunto se contrasta, en ambos sentidos, el conjunto **derivado** del barrido
 # (T4): la lista de modelos que se prueba no se escribe a mano.
 EXPECTED_MODEL_REFS: set[str] = (
@@ -374,6 +383,7 @@ MINIMAL_BODIES: dict[type[BaseModel], dict[str, Any]] = {
     ResetPasswordRequest: {"token": "t" * 43, "new_password": "secret-pass-2"},
     EmailVerificationConfirmation: {"token": "t" * 43},
     PasswordProof: {"type": "password", "password": "fixture password"},
+    GoogleReauthProof: {"type": "google"},
     SetupRequest: {"first": {"type": "password", "password": "fixture password"}},
     SetupConfirmation: {"code": "123456"},
     TotpProof: {"type": "totp", "code": "123456"},
@@ -768,12 +778,12 @@ def test_inventory_declares_52_top_level_models():
     assert len(refs) == 52
 
 
-def test_app_yields_52_top_level_and_22_nested_models():
+def test_app_yields_52_top_level_and_23_nested_models():
     operations = collect_json_body_operations(api)
     top_level = {model for _, _, model in operations}
     nested = collect_nested_models(top_level)
     assert len(top_level) == 52, sorted(model_ref(m) for m in top_level)
-    assert len(nested) == 22, sorted(model_ref(m) for m in nested)
+    assert len(nested) == 23, sorted(model_ref(m) for m in nested)
 
 
 def test_nested_models_match_the_literal_inventory():
@@ -847,11 +857,11 @@ def test_strict_models_are_exactly_the_68_models_of_the_literal_inventory():
     missing = sorted(EXPECTED_MODEL_REFS - derived_refs)
     extra = sorted(derived_refs - EXPECTED_MODEL_REFS)
     assert not missing and not extra, (
-        "El conjunto derivado del barrido no coincide con las 74 referencias "
+        "El conjunto derivado del barrido no coincide con las 75 referencias "
         f"del inventario literal. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 74, f"el barrido deriva {len(derived)} modelos, no 74"
+    assert len(derived) == 75, f"el barrido deriva {len(derived)} modelos, no 75"
     assert derived == STRICT_MODELS, (
         "STRICT_MODELS (el conjunto que se parametriza) no es el derivado del "
         "barrido actual: la lista parametrizada quedó desactualizada."

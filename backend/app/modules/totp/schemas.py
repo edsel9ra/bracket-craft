@@ -12,10 +12,19 @@ class PasswordProof(BaseModel):
     password: SecretStr = Field(min_length=1, max_length=128)
 
 
+class GoogleReauthProof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["google"]
+
+
+FirstFactorProof = Annotated[PasswordProof | GoogleReauthProof, Field(discriminator="type")]
+
+
 class SetupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    first: PasswordProof
+    first: FirstFactorProof
 
 
 class SetupConfirmation(BaseModel):
