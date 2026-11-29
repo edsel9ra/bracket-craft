@@ -106,7 +106,7 @@ BEGIN
     INTO v_account
     FROM public.users
     WHERE id = v_user_id AND is_active
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RETURN NULL;
     END IF;
@@ -192,7 +192,7 @@ BEGIN
         RETURN NULL;
     END IF;
 
-    PERFORM 1 FROM public.users WHERE id = v_user_id FOR UPDATE;
+    PERFORM 1 FROM public.users WHERE id = v_user_id FOR NO KEY UPDATE;
     SELECT * INTO v_job FROM public.account_email_jobs
     WHERE id = p_job_id AND user_id = v_user_id
       AND kind IN ('email_verification_initial', 'email_verification_resend')
@@ -367,7 +367,7 @@ BEGIN
     SELECT email INTO v_email
     FROM public.users
     WHERE id = v_user_id AND is_active AND email_verified_at IS NULL
-    FOR UPDATE;
+    FOR NO KEY UPDATE;
     IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
@@ -394,5 +394,41 @@ $$;
 
 REVOKE ALL ON FUNCTION public.confirm_account_email_verification(TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.confirm_account_email_verification(TEXT) TO bracket_app;
+
+CREATE FUNCTION public.record_google_email_verification(p_subject TEXT, p_email TEXT)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+    v_user_id UUID := NULLIF(current_setting('app.current_user_id', true), '')::UUID;
+    v_now TIMESTAMPTZ;
+BEGIN
+    PERFORM 1
+    FROM public.users u
+    WHERE u.id = v_user_id AND u.is_active AND u.email_verified_at IS NULL
+      AND LOWER(BTRIM(u.email)) = p_email
+      AND EXISTS (
+          SELECT 1 FROM public.auth_identities i
+          WHERE i.user_id = u.id AND i.provider = 'google' AND i.provider_subject = p_subject
+      )
+    FOR NO KEY UPDATE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    v_now := clock_timestamp();
+    UPDATE public.users
+    SET email_verified_at = v_now, email_verification_source = 'google'
+    WHERE id = v_user_id;
+
+    UPDATE public.account_email_verification_tokens
+    SET invalidated_at = GREATEST(v_now, issued_at)
+    WHERE user_id = v_user_id AND used_at IS NULL AND invalidated_at IS NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.record_google_email_verification(TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.record_google_email_verification(TEXT, TEXT) TO bracket_app;
 
 COMMIT;

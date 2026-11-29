@@ -15,6 +15,9 @@ from app.core.database import get_db
 from app.core.security import create_access_token
 from app.main import api
 from app.modules.identity import router as identity_router
+from app.modules.identity.account_rules import LinkOutcome, LoginOutcome
+from app.modules.identity.google_accounts import LinkRejected, LoginRejected, link_identity, resolve_login
+from app.modules.identity.google_claims import GoogleIdentity
 from app.workers import account_email, retention
 from db_helpers import application_database_url
 from migration_helpers import connect, throwaway_database
@@ -357,3 +360,85 @@ async def test_confirmation_rejects_unusable_proofs_without_writing(db_071):
     assert await db_071.fetch("SELECT * FROM account_email_verification_tokens ORDER BY id") == rows
     assert not await db_071.fetchval("SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL")
     assert await db_071.fetchval("SELECT used_at FROM password_reset_tokens") is None
+
+
+async def test_google_signup_stores_the_current_proof_without_a_password(db_071, sessions):
+    person = GoogleIdentity("google-new", "New.Google@Example.test", True, "New Google")
+    async with sessions() as session:
+        result = await resolve_login(session, person)
+    assert result.outcome is LoginOutcome.CREATE
+    stored = await db_071.fetchrow("""
+        SELECT email, password_hash, email_verified_at, email_verification_source FROM users WHERE id = $1
+    """, result.user_id)
+    assert stored["email"] == "new.google@example.test" and stored["password_hash"] is None
+    assert stored["email_verified_at"] is not None and stored["email_verification_source"] == "google"
+    assert not await db_071.fetchval("SELECT count(*) FROM account_email_jobs")
+
+
+async def test_linked_google_login_requires_a_current_matching_proof_and_invalidates_pending_links(db_071, sessions):
+    await db_071.execute(
+        "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'google', 'legacy-google')", GOOGLE,
+    )
+    now = datetime.now(UTC)
+    token = digest("older-email-link")
+    await db_071.execute("""
+        INSERT INTO account_email_verification_tokens (user_id, email, token_hash, issued_at, expires_at)
+        VALUES ($1, 'google@example.test', $2, $3, $4)
+    """, GOOGLE, token, now, now + timedelta(hours=24))
+    state = "SELECT email, email_verified_at, email_verification_source FROM users WHERE id = $1"
+    async with sessions() as session:
+        changed = await resolve_login(session, GoogleIdentity("legacy-google", "different@example.test", True, None))
+    assert changed.outcome is LoginOutcome.LINKED and changed.user_id == UUID(GOOGLE)
+    assert tuple(await db_071.fetchrow(state, GOOGLE)) == ("google@example.test", None, None)
+    assert await db_071.fetchval("SELECT invalidated_at FROM account_email_verification_tokens") is None
+
+    person = GoogleIdentity("legacy-google", "GOOGLE@EXAMPLE.TEST", True, None)
+    async with sessions() as session:
+        matched = await resolve_login(session, person)
+        assert matched.outcome is LoginOutcome.LINKED and matched.user_id == changed.user_id
+    verified = await db_071.fetchrow(state, GOOGLE)
+    assert verified["email_verified_at"] is not None and verified["email_verification_source"] == "google"
+    assert await db_071.fetchval(
+        "SELECT invalidated_at FROM account_email_verification_tokens"
+    ) == verified["email_verified_at"]
+    async with sessions() as session:
+        await resolve_login(session, person)
+    assert await db_071.fetchrow(state, GOOGLE) == verified
+
+
+async def test_only_a_successful_explicit_google_link_verifies_a_local_account(db_071, sessions):
+    user_id = UUID(LOCAL)
+    person = GoogleIdentity("google-link", "LOCAL@EXAMPLE.TEST", True, None)
+    state = "SELECT email, password_hash, email_verified_at, email_verification_source FROM users WHERE id = $1"
+    before = await db_071.fetchrow(state, user_id)
+    sessions_before = await db_071.fetch("SELECT * FROM user_sessions ORDER BY id")
+    async with sessions() as session:
+        with pytest.raises(LoginRejected) as login_error:
+            await resolve_login(session, person)
+        assert login_error.value.outcome is LoginOutcome.PASSWORD_ACCOUNT
+        with pytest.raises(LinkRejected) as link_error:
+            await link_identity(session, user_id=user_id, identity=GoogleIdentity(
+                person.subject, "wrong@example.test", True, None,
+            ))
+        assert link_error.value.outcome is LinkOutcome.LINK_EMAIL_MISMATCH
+        assert await db_071.fetchrow(state, user_id) == before
+        assert not await db_071.fetchval("SELECT count(*) FROM auth_identities")
+        assert await link_identity(session, user_id=user_id, identity=person) is LinkOutcome.LINK
+        verified = await db_071.fetchrow(state, user_id)
+        assert tuple(verified)[:2] == tuple(before)[:2]
+        assert verified["email_verified_at"] is not None and verified["email_verification_source"] == "google"
+        assert await link_identity(session, user_id=user_id, identity=person) is LinkOutcome.IDEMPOTENT
+    assert await db_071.fetchrow(state, user_id) == verified
+    assert await db_071.fetch("SELECT * FROM user_sessions ORDER BY id") == sessions_before
+
+
+async def test_google_link_preserves_the_first_proof(db_071, sessions):
+    now = datetime.now(UTC)
+    await db_071.execute("""
+        UPDATE users SET email_verified_at = $1, email_verification_source = 'verification_link' WHERE id = $2
+    """, now, LOCAL)
+    person = GoogleIdentity("google-already-verified", "Local@Example.test", True, None)
+    async with sessions() as session:
+        assert await link_identity(session, user_id=UUID(LOCAL), identity=person) is LinkOutcome.LINK
+    proof = await db_071.fetchrow("SELECT email_verified_at, email_verification_source FROM users WHERE id = $1", LOCAL)
+    assert tuple(proof) == (now, "verification_link")

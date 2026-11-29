@@ -22,8 +22,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_email_verification.py tests/test_email_verification_db.py` comprueba POST protegido con CSRF, prueba ausente/caducada/reusada/ajena, concurrencia, límite por IP y enlace, y actualización atómica sin cambios de sesión, contraseña, membresía ni fuga de datos.
 - Evidencia: 223 pruebas focalizadas y de regresión aprobadas (4 omitidas); dos confirmaciones concurrentes producen un solo 204 y conservan sesión, contraseña y membresías. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
-- [ ] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
+- [x] **T5. Registrar la prueba vigente de Google sin afectar a invitaciones.** RF-002, RF-003, RF-011, RF-014
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_google_auth.py tests/test_email_verification_db.py tests/test_invitations.py` prueba alta, acceso vinculado y vinculación explícita aceptados, correo distinto, no inferencia histórica ni vinculación por coincidencia, y alta por invitación pendiente.
+- Evidencia: 424 pruebas focalizadas y de regresión aprobadas (4 omitidas), incluida la concurrencia de Google con la 071. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
 - [ ] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q` cubre aviso pendiente retenido, habilitación después de confirmar, preferencia desactivada, bandeja sin cambios y ningún replay. Pasan `ruff check .`, `bandit -q -r app -ll`, `python -m compileall -q app` y CI del bloque A; no hay cambios en otros correos.

@@ -30,3 +30,11 @@ async def confirm(db: AsyncSession, user_id: UUID, token_hash: str) -> bool:
             text("SELECT public.confirm_account_email_verification(:token_hash)"),
             {"token_hash": token_hash},
         )).scalar_one()
+
+
+async def record_google_proof(db: AsyncSession, *, subject: str, email: str, email_verified: bool) -> None:
+    if email_verified is True:
+        await db.execute(
+            text("SELECT public.record_google_email_verification(:subject, :email)"),
+            {"subject": subject, "email": email},
+        )

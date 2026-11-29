@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import set_rls_context
 from app.core.security import create_user_session
+from app.modules.email_verification.service import record_google_proof
 from app.modules.identity.account_rules import (
     LinkOutcome,
     LoginOutcome,
@@ -209,6 +210,9 @@ async def _resolve_login_once(
             )
 
         await set_rls_context(db, None, user_id)
+        await record_google_proof(
+            db, subject=identity.subject, email=email, email_verified=identity.email_verified,
+        )
         organizations = (
             await db.execute(text("SELECT id, name FROM list_user_organizations()"))
         ).mappings().all()
@@ -312,6 +316,10 @@ async def link_identity(
                     "provider": GOOGLE_PROVIDER,
                     "subject": identity.subject,
                 },
+            )
+            await set_rls_context(db, None, user_id)
+            await record_google_proof(
+                db, subject=identity.subject, email=email, email_verified=identity.email_verified,
             )
     except IntegrityError:
         # Otra transacción ganó la carrera: el intento se revirtió y se clasifica

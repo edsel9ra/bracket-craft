@@ -983,6 +983,7 @@ async def test_accepting_an_invitation_sets_only_the_session_cookie(
             f"/api/v1/invitations/{token}/accept",
             json={"password": "Secret1234!", "full_name": "Contrato Invitado"},
         )
+        verification = await client.get("/api/v1/auth/email-verification")
 
     assert response.status_code == 200, describe_response(
         "acceptance sets only the session cookie returns 200", response
@@ -994,6 +995,7 @@ async def test_accepting_an_invitation_sets_only_the_session_cookie(
     cookies = _auth_cookies(response)
     assert len(cookies) == 1
     assert "HttpOnly" in cookies[0]
+    assert verification.status_code == 200 and verification.json() == {"verified": False}
 
     stored = await _stored_invitations(db_session, tenant, email)
     assert [row["status"] for row in stored] == ["accepted"]

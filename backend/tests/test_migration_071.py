@@ -102,6 +102,7 @@ async def test_071_account_functions_are_scoped_and_not_public(db_071):
         "issue_account_email_verification(uuid,integer,text)",
         "finish_account_email_verification(uuid,integer,boolean)",
         "confirm_account_email_verification(text)",
+        "record_google_email_verification(text,text)",
     ):
         grant, public, config = await db_071.fetchrow("""
             SELECT has_function_privilege('bracket_app', oid, 'EXECUTE'),
@@ -118,7 +119,9 @@ async def test_071_account_functions_are_scoped_and_not_public(db_071):
         assert await db_071.fetchval("SELECT public.account_email_verification_status()") is None
         assert await db_071.fetchval("SELECT public.resend_account_email_verification()") is None
         assert await db_071.fetchval("SELECT public.confirm_account_email_verification($1)", digest("unknown")) is False
+        await db_071.execute("SELECT public.record_google_email_verification($1, $2)", "unknown", "local@example.test")
     assert await db_071.fetchval("SELECT count(*) FROM account_email_jobs") == 0
+    assert not await db_071.fetchval("SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL")
 
 
 async def test_071_retry_after_uses_exact_boundaries_and_rounds_up(db_071):
