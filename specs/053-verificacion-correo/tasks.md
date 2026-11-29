@@ -26,8 +26,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_google_auth.py tests/test_email_verification_db.py tests/test_invitations.py` prueba alta, acceso vinculado y vinculación explícita aceptados, correo distinto, no inferencia histórica ni vinculación por coincidencia, y alta por invitación pendiente.
 - Evidencia: 424 pruebas focalizadas y de regresión aprobadas (4 omitidas), incluida la concurrencia de Google con la 071. Ruff, Bandit y migrador limpio e incremental 070→071 sin fallos.
 
-- [ ] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
+- [x] **T6. Filtrar solo el correo opcional de la 046 y verificar el bloque A.** RF-004, RF-012; RNF-003
 - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q` cubre aviso pendiente retenido, habilitación después de confirmar, preferencia desactivada, bandeja sin cambios y ningún replay. Pasan `ruff check .`, `bandit -q -r app -ll`, `python -m compileall -q app` y CI del bloque A; no hay cambios en otros correos.
+- Evidencia: 34 pruebas focalizadas aprobadas; suite completa con PostgreSQL y Redis: 5370 aprobadas (4 omitidas). Ruff, Bandit, compilación, migrador limpio e incremental 070→071 y lint, typecheck y tests de frontend sin fallos.
 
 ## Bloque B — frontend, E2E y documentación
 

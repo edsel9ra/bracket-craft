@@ -7,15 +7,19 @@ de la aplicación y el worker lo entrega con sesiones de ese mismo rol.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import email as email_module
+from app.core.database import set_rls_context
+from app.modules.email_verification.service import confirm
 from app.workers import outbox
 from migration_helpers import connect
 from test_match_assists_db import close, committed_application, report_of, seeded_match
@@ -60,6 +64,15 @@ async def world(database_admin_url, monkeypatch):
             )
         finally:
             await admin.close()
+
+
+@pytest.fixture
+async def verified_world(world):
+    await world.admin.execute("""
+        UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, email_verification_source = 'verification_link'
+        WHERE id = $1
+    """, world.user_id)
+    return world
 
 
 async def outcome(world, channel):
@@ -128,7 +141,8 @@ async def test_the_inbox_is_withheld_without_retry_after_losing_the_right(
     assert (await event(world, "NOTIFICATION_INBOX"))["status"] == "processed"
 
 
-async def test_the_email_loop_sends_once_without_player_names(world, monkeypatch):
+async def test_the_email_loop_sends_once_without_player_names(verified_world, monkeypatch):
+    world = verified_world
     calls = smtp_recorder(monkeypatch)
     assert await outbox.process_notification_emails() == 1
     email = await world.admin.fetchval(
@@ -151,8 +165,9 @@ async def test_the_email_loop_sends_once_without_player_names(world, monkeypatch
 
 
 async def test_an_smtp_failure_is_retried_without_duplicating(
-    world, monkeypatch, caplog
+    verified_world, monkeypatch, caplog
 ):
+    world = verified_world
     email = await world.admin.fetchval(
         "SELECT email FROM users WHERE id = $1", world.user_id
     )
@@ -177,7 +192,8 @@ async def test_an_smtp_failure_is_retried_without_duplicating(
     assert await world.admin.fetchval("SELECT count(*) FROM notifications") == 1
 
 
-async def test_without_smtp_the_email_stays_failed_and_retriable(world, monkeypatch):
+async def test_without_smtp_the_email_stays_failed_and_retriable(verified_world, monkeypatch):
+    world = verified_world
     monkeypatch.setattr(
         email_module, "get_settings", lambda: SimpleNamespace(smtp_host=None)
     )
@@ -189,8 +205,9 @@ async def test_without_smtp_the_email_stays_failed_and_retriable(world, monkeypa
 
 @pytest.mark.parametrize("change", ["membership", "channel"])
 async def test_the_email_is_withheld_without_retry_after_losing_the_right(
-    world, monkeypatch, change
+    verified_world, monkeypatch, change
 ):
+    world = verified_world
     calls = smtp_recorder(monkeypatch)
     if change == "membership":
         await world.admin.execute(
@@ -207,7 +224,51 @@ async def test_the_email_is_withheld_without_retry_after_losing_the_right(
     assert (await event(world, "NOTIFICATION_EMAIL"))["status"] == "processed"
 
 
-async def test_a_blocked_smtp_does_not_stop_the_outbox_loop(world, monkeypatch):
+@pytest.mark.parametrize("opt_in", [True, False])
+async def test_only_future_opted_in_email_is_delivered_after_confirmation(world, monkeypatch, opt_in):
+    calls = smtp_recorder(monkeypatch)
+    old_notice, tournament_id = await world.admin.fetchrow("SELECT id, tournament_id FROM notifications")
+    await outbox.process_once(FakeRedis())
+    assert await outcome(world, "inbox") == "delivered"
+    assert await outbox.process_notification_emails() == 1
+    assert calls == []
+    assert await outcome(world, "email") == "withheld"
+    assert tuple(await event(world, "NOTIFICATION_EMAIL")) == ("processed", 1, None)
+    assert await world.admin.fetchval("SELECT enabled FROM notification_preferences")
+
+    proof_hash = hashlib.sha256(b"notification-verification-test").hexdigest()
+    await world.admin.execute("""
+        INSERT INTO account_email_verification_tokens (user_id, email, token_hash, issued_at, expires_at)
+        SELECT id, email, $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24 hours'
+        FROM users WHERE id = $1
+    """, world.user_id, proof_hash)
+    async with AsyncSession(world.engine, expire_on_commit=False) as db:
+        assert await confirm(db, world.user_id, proof_hash)
+        if not opt_in:
+            await world.admin.execute("UPDATE notification_preferences SET enabled = FALSE")
+        assert await outbox.process_notification_emails() == 0
+        async with db.begin():
+            await set_rls_context(db, world.organization_id, world.user_id)
+            new_notice = (await db.execute(
+                text("SELECT record_notification('result_confirmed', :tournament, :match, NULL, NULL)"),
+                {"tournament": tournament_id, "match": world.match_id},
+            )).scalar_one()
+
+    await outbox.process_once(FakeRedis())
+    await world.admin.execute("UPDATE outbox_events SET status = 'pending' WHERE event_type = 'NOTIFICATION_EMAIL'")
+    assert await outbox.process_notification_emails() == 1 + int(opt_in)
+    assert len(calls) == int(opt_in)
+    assert await world.admin.fetchval("SELECT enabled FROM notification_preferences") is opt_in
+    expected = {(old_notice, "inbox", "delivered"), (old_notice, "email", "withheld"), (new_notice, "inbox", "delivered")}
+    if opt_in:
+        assert calls[0]["recipient"] == await world.admin.fetchval("SELECT email FROM users WHERE id = $1", world.user_id)
+        expected.add((new_notice, "email", "delivered"))
+    rows = await world.admin.fetch("SELECT notification_id, channel, outcome FROM notification_recipients")
+    assert {tuple(row) for row in rows} == expected
+
+
+async def test_a_blocked_smtp_does_not_stop_the_outbox_loop(verified_world, monkeypatch):
+    world = verified_world
     release = asyncio.Event()
 
     async def blocked(recipient, subject, body):

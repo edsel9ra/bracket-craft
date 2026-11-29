@@ -431,4 +431,43 @@ $$;
 REVOKE ALL ON FUNCTION public.record_google_email_verification(TEXT, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.record_google_email_verification(TEXT, TEXT) TO bracket_app;
 
+CREATE OR REPLACE FUNCTION public.notification_email_payload(p_event UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE recipient public.notification_recipients; notice public.notifications; result JSONB;
+BEGIN
+    recipient := public.notification_claimed_email(p_event);
+    IF recipient.outcome <> 'pending' THEN
+        RETURN NULL;
+    END IF;
+    SELECT * INTO notice FROM public.notifications WHERE id = recipient.notification_id;
+    IF NOT public.notification_member_active(recipient.organization_id, recipient.user_id)
+        OR NOT public.notification_channel_enabled(recipient.organization_id, recipient.user_id,
+            notice.notification_type, 'email')
+        OR NOT EXISTS (
+            SELECT 1 FROM public.users WHERE id = recipient.user_id AND email_verified_at IS NOT NULL
+        ) THEN
+        UPDATE public.notification_recipients SET outcome = 'withheld' WHERE id = recipient.id;
+        RETURN NULL;
+    END IF;
+    -- DA-4: el correo nunca lleva el nombre del jugador sancionado.
+    SELECT jsonb_build_object(
+        'recipient', u.email,
+        'notification_id', notice.id::TEXT,
+        'type', notice.notification_type,
+        'tournament_name', t.name,
+        'match_id', notice.match_id::TEXT,
+        'home_team_name', home.name,
+        'away_team_name', away.name,
+        'match_count', notice.match_count)
+    INTO result
+    FROM public.users u
+    JOIN public.tournaments t ON t.id = notice.tournament_id AND t.organization_id = notice.organization_id
+    LEFT JOIN public.matches m ON m.id = notice.match_id AND m.organization_id = notice.organization_id
+    LEFT JOIN public.teams home ON home.id = m.home_team_id AND home.organization_id = notice.organization_id
+    LEFT JOIN public.teams away ON away.id = m.away_team_id AND away.organization_id = notice.organization_id
+    WHERE u.id = recipient.user_id;
+    RETURN result;
+END;
+$$;
+
 COMMIT;
