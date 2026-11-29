@@ -62,7 +62,7 @@ Impacto: valor para organizadores y público. Esfuerzo: S ≈ 1 spec pequeña / 
 |---|---|---|---|---|
 | F18 | Segundo factor (TOTP) para administradores y plataforma | 013 | Medio | M |
 | F19 | Borrado o exportación de datos personales (cuenta y jugador) y desvincular Google | 013 | Medio (cumplimiento) | M |
-| F20 | Verificación del correo de cuentas locales | 013 | Medio | S |
+| F20 | **Verificación del correo de cuentas locales.** Implementación en la [spec 053](../specs/053-verificacion-correo/spec.md), pendiente de aceptación. Estado y confirmación sin bloquear acceso ni bandeja; se retiene solo el correo opcional de la 046. Prueba vigente de Google si coincide la dirección. Enlace de 24 h, hasta 3 reenvíos/24 h y al menos 5 min entre ellos. Despliegue: detener workers anteriores, aplicar 071 y actualizar worker, API y frontend en ese orden. | 013 | Medio | S |
 | F21 | Varias organizaciones por usuario: crear otra y cambiar entre ellas (R32: «login devuelve solo la 1.ª org») | 013, R32 | Medio | S–M |
 | F22 | Más proveedores (Microsoft/Apple) o dominio de Google Workspace restringido | 013 | Bajo | M |
 | F23 | Tema y preferencias sincronizados con la cuenta | 032 | Bajo | S |

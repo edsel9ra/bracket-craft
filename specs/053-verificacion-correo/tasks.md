@@ -45,5 +45,14 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/email-verification.spec.ts --project public --no-deps` en pila local pasa con fixtures ficticios, ES/EN, claro/oscuro, escritorio/390 px y axe. El proyecto se ejecuta también con `pnpm run e2e:test` en el arnés existente.
 - Evidencia: typecheck E2E y 6 pruebas Chromium aprobadas contra el build local, con teclado, ES/EN y 8 auditorías axe sin infracciones (dos rutas × dos temas × dos tamaños). El arnés compartido selecciona el spec en el proyecto `public`.
 
-- [ ] **T10. Documentar el flujo y verificar el despliegue.** RF-001–RF-014
+- [x] **T10. Documentar el flujo y verificar el despliegue.** RF-001–RF-014
 - Hecho cuando: README, manual, AGENTS, informe F20 y MEMORY documentan el acceso sin bloqueo, la prueba de Google, límites, canales de correo y orden 071/worker/API/frontend; `docker compose config -q` y `docker compose -f docker-compose.production.yml config -q` con su configuración, `cd frontend && pnpm run build` y los checks de CI aplicables quedan registrados junto con la evidencia por criterio.
+- Evidencia de despliegue: Compose de desarrollo y merge de producción validados con configuración ficticia, incluido el contrato de variables. El build de las rutas de T7–T8 y la ejecución Chromium de T9 pasaron. No se ha realizado un despliegue ni se han usado OAuth o SMTP reales.
+
+| Criterio de la spec | Evidencia |
+|---|---|
+| 1 — alta local, conflicto, cuentas previas, invitación y Google | `test_email_verification_db.py`, `test_migration_071.py`, `test_invitations.py`, `test_google_auth.py` (T1–T6). |
+| 2 — solo se retiene el correo opcional | `test_notification_delivery.py` y `test_notifications_migration.py` (T6), regresiones de acceso y bandeja en la suite completa. |
+| 3 — prueba, límites, errores, privacidad y sesión | `test_email_verification_db.py` (T2–T5), regresión CORS real con `Origin` (T7), `email-verification.spec.ts` (T9). |
+| 4 — privacidad, auditoría y accesibilidad | `test_migration_071.py` (privilegios y estado de cuenta); `email-verification.spec.ts` (pantallas sin cambio de dirección, ES/EN, teclado y axe en ambos temas). |
+| 5 — documentación y verificación | README, manual, AGENTS, informe F20, MEMORY y checks de Compose (T10); suites y build (T6–T9). |

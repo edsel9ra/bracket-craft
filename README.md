@@ -732,6 +732,28 @@ def verify(secret: str, timestamp: str, body: bytes, signature: str, tolerance: 
     return hmac.compare_digest(expected, signature)
 ```
 
+## Verificación del correo de cuenta (spec 053, F20)
+
+En **Cuenta → Verificación del correo** (`/account/email`), el titular puede consultar el estado y solicitar un enlace para su dirección registrada, incluso sin organización. El alta local directa encola el primer envío; las cuentas locales existentes y las altas por invitación quedan pendientes sin envío masivo ni automático por invitación. Google solo acredita la dirección actual si la declara verificada y coincide en un alta, un acceso ya vinculado o una vinculación explícita efectiva; no hay verificación retroactiva ni asociación por mera coincidencia.
+
+El enlace oficial `/email/verify#<código>` caduca a las **24 horas**; emitir otro invalida el anterior. El navegador retira el fragmento y solo envía el código al pulsar «Confirmar correo» con sesión. Si no hay sesión, inicia sesión con la cuenta destinataria y vuelve a abrir el enlace. Confirmar no cambia la contraseña, la sesión ni las membresías. No se puede cambiar la dirección en este flujo.
+
+Mientras esté pendiente, solo se retienen (`withheld`) los avisos **opcionales por correo de la 046**; no se vuelven a enviar al confirmar. No cambian el login, el Workspace, la bandeja, las invitaciones ni los correos de verificación y recuperación. Los avisos futuros siguen sujetos a la preferencia y a la membresía.
+
+| Ruta (bajo `/api/v1/auth/email-verification`) | Contrato |
+|---|---|
+| `GET` | Sesión; `200 {"verified": boolean}`, sin dirección ni metadatos; `401` sin sesión. |
+| `POST /resend` | Sesión y CSRF, sin cuerpo; `202 {}` encola o no hace nada si ya se verificó. Hasta tres reenvíos por cuenta en 24 horas y al menos cinco minutos entre ellos. |
+| `POST /confirm` | Sesión y CSRF; `{"token": "…"}`; `204` al confirmar o `400 EMAIL_VERIFICATION_INVALID` sin distinguir cuenta incorrecta, expiración o uso previo. |
+
+Ambos POST tienen límites adicionales y pueden devolver `429` con `Retry-After` visible mediante CORS con credenciales, o `503` si el límite no puede aplicarse. No se registra el código, la dirección ni el enlace. La API no espera a SMTP.
+
+### Migración 071 y orden de despliegue
+
+1. Detener los workers anteriores: el de la 062 no distingue los trabajos nuevos de los avisos de cambio de contraseña. Aplicar `071_account_email_verification.sql` antes de arrancar las imágenes nuevas.
+2. Arrancar primero el worker compatible con las clases de verificación y validar el SMTP existente y `FRONTEND_BASE_URL` (origen oficial del sitio). La 071 extiende la cola de la 062 y guarda solo un hash SHA-256 del código, con RLS y sin lecturas directas nuevas para `bracket_app`. No se crean variables.
+3. Desplegar la API que encola y confirma, y después el frontend. Verificar el estado, solicitud y confirmación con una cuenta de prueba sin registrar direcciones ni enlaces. No volver a arrancar workers antiguos con trabajos nuevos en la cola; corregir hacia adelante sin editar la migración desplegada.
+
 ## Migración 069: roles por torneo (runbook)
 
 La **069** (spec 049, F7) crea `tournament_member_roles` (RLS forzado; único por torneo, miembro y rol; `CHECK` limitado a `tournament_operator`; FKs compuestas con `organization_id`; `bracket_app` solo con `SELECT`, `INSERT` y `DELETE`, sin `UPDATE`) y la función `tournament_operator_allows` (`SECURITY INVOKER`). Redefine `match_live_has_permission` (056) y `sanction_can_operate_match` (040) añadiendo solo esa comprobación, sin editar sus migraciones. No añade permisos a los roles de organización ni variables. Es idempotente. **Aplicar la 069 antes que la API.** Sin rollback (*forward-fix*). Verificación: `backend/tests/test_migration_069.py` (opt-in con PostgreSQL).

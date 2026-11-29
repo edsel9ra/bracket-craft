@@ -11,6 +11,15 @@ Manual operativo alineado con el comportamiento real del producto. Complementa `
 - La administración global vive en `/admin` y es independiente; no edita resultados ni versiones publicadas.
 - La portada y el detalle de torneo son públicos: `/` y `/tournaments/{id}`. No requieren sesión.
 
+### Verificación del correo (spec 053)
+
+Abre **Cuenta → Verificación del correo**. Si tienes sesión pero no organización, también tienes acceso desde la pantalla de entrada. La página indica si la dirección registrada está pendiente o verificada, pero no permite cambiarla.
+
+- El alta local directa solicita el primer enlace. Si tu correo sigue pendiente, pulsa **Solicitar enlace de verificación**. El acuse indica que se recibió la solicitud, no que el mensaje ya se entregó. Puedes pedir hasta tres reenvíos en 24 horas, separados por al menos cinco minutos.
+- Abre el enlace más reciente (válido durante 24 horas) y pulsa **Confirmar correo**. Abrirlo no confirma nada. Si no tienes sesión, entra con la cuenta que recibió el mensaje y vuelve a abrirlo. Si el enlace no es válido o ha caducado, solicita otro desde la cuenta. Confirmar no cierra tu sesión.
+- Las cuentas locales sin prueba, incluidas las altas por invitación, quedan pendientes. Una prueba vigente de Google puede verificar la dirección registrada si coincide en el alta, el acceso vinculado o la vinculación efectiva; una invitación por sí sola no la verifica.
+- Con correo pendiente puedes seguir iniciando sesión y usar el Workspace, las invitaciones y la bandeja. Solo se retienen los avisos opcionales por correo; no se recuperan al confirmar. Los mensajes de verificación y recuperación de contraseña no se rigen por esas preferencias.
+
 ### Apariencia e idioma
 
 El selector **Tema** está junto a **Idioma**: en el grupo flotante de las vistas públicas y en la cabecera del Workspace o su menú móvil. El flotante público puede apilarse hacia arriba para no tapar contenido.
@@ -212,7 +221,7 @@ Todos los miembros ven «Notificaciones» en el menú del Workspace, con el núm
 3. En un aviso de sanción, el jugador, su equipo y los partidos de suspensión solo aparecen si puedes consultar sanciones; si no, ves el aviso con el torneo y el partido.
 4. En «Preferencias» elige, por cada tipo, si lo recibes en la bandeja y por correo, y pulsa «Guardar preferencias». Por defecto todo llega a la bandeja y nada por correo. El correo va a la dirección de tu cuenta, en español y en inglés, nunca nombra a un jugador y enlaza a la bandeja.
 
-Las preferencias son tuyas y de cada organización. Solo recibes avisos de hechos ocurridos mientras eras miembro.
+Las preferencias son tuyas y de cada organización. Solo recibes avisos de hechos ocurridos mientras eras miembro. El canal de correo opcional requiere una dirección verificada; la bandeja no depende de esa verificación.
 
 ### Webhooks (spec 047)
 
