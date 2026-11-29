@@ -37,8 +37,9 @@ Orden: bloque A (migración y backend), después bloque B (cliente, E2E y docume
 - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre cuenta pendiente/verificada, acceso sin organización, envío único, acuse, límite, error y mensajes ES/EN en ambos temas.
 - Evidencia: 1319 pruebas de frontend aprobadas (1 omitida), lint, typecheck y build sin fallos; 70 pruebas focalizadas de verificación, CORS y API pública aprobadas con PostgreSQL. Referencia OpenAPI 051 intacta.
 
-- [ ] **T8. Ofrecer confirmación explícita desde el enlace.** RF-006–RF-009, RF-013; RNF-004
+- [x] **T8. Ofrecer confirmación explícita desde el enlace.** RF-006–RF-009, RF-013; RNF-004
 - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck && pnpm run lint` cubre fragmento retirado y solo en memoria, sin POST al abrir; sin sesión, cuenta incorrecta, expiración, éxito y error recuperable sin cerrar la sesión.
+- Evidencia: 1321 pruebas de frontend aprobadas (1 omitida), lint, typecheck y build sin fallos. La prueba de navegador por tema y tamaño se verifica en T9.
 
 - [ ] **T9. Verificar teclado, accesibilidad y contrato de navegador.** RF-004–RF-009, RF-013; RNF-004
 - Hecho cuando: `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/email-verification.spec.ts --project public --no-deps` en pila local pasa con fixtures ficticios, ES/EN, claro/oscuro, escritorio/390 px y axe. El proyecto se ejecuta también con `pnpm run e2e:test` en el arnés existente.

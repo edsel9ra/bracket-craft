@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { emailVerificationError } from '../app/utils/emailVerification.ts';
+import { emailVerificationError, verificationTokenFromHash } from '../app/utils/emailVerification.ts';
 import { catalogKeys } from '../app/utils/i18nCatalog.ts';
 
 const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
@@ -43,4 +43,30 @@ test('053: estado y solicitud sin organización ni cuerpo, con mensajes ES/EN', 
     assert.ok(esKeys.includes(`emailVerification.${key}`), `ES: ${key}`);
     assert.ok(enKeys.includes(`emailVerification.${key}`), `EN: ${key}`);
   }
+});
+
+test('053: solo se acepta el fragmento de 43 caracteres base64url; el 400 es genérico', () => {
+  const proof = 'abc-_'.repeat(8) + 'abc';
+  assert.equal(verificationTokenFromHash(`#${proof}`), proof);
+  for (const hash of ['', '#', proof, `#${proof}a`, `#${proof.slice(1)}`, `#/${proof.slice(1)}`, `#token=${proof}`]) {
+    assert.equal(verificationTokenFromHash(hash), null, hash);
+  }
+  assert.deepEqual(emailVerificationError({ statusCode: 400, data: { detail: 'EMAIL_VERIFICATION_INVALID' } }),
+    { key: 'emailVerification.error.invalid' });
+  assert.deepEqual(emailVerificationError({ statusCode: 400, data: { detail: 'unexpected' } }),
+    { key: 'emailVerification.error.unknown' });
+});
+
+test('053: retirar el fragmento no confirma; el POST lleva solo la prueba y no cambia sesión', () => {
+  const page = read('pages/email/verify.vue');
+  const api = read('composables/useEmailVerification.ts');
+  const mount = page.slice(page.indexOf('onMounted('), page.indexOf('async function submit'));
+  assert.match(mount, /verificationTokenFromHash\(window\.location\.hash\)/);
+  assert.match(mount, /router\.replace\(/);
+  assert.doesNotMatch(mount, /await confirm\(/);
+  assert.match(page, /@click="submit"/);
+  assert.match(api, /request\('\/auth\/email-verification\/confirm', \{ method: 'POST', body: \{ token \} \}\)/);
+  assert.doesNotMatch(page, /clearSession|localStorage|sessionStorage|query:.*token/);
+  assert.match(page, /to="\/login"/);
+  assert.match(page, /to="\/account\/email"/);
 });

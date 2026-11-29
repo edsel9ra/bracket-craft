@@ -10,5 +10,9 @@ export function useEmailVerification() {
     await request('/auth/email-verification/resend', { method: 'POST' });
   }
 
-  return { getStatus, resend };
+  async function confirm(token: string): Promise<void> {
+    await request('/auth/email-verification/confirm', { method: 'POST', body: { token } });
+  }
+
+  return { getStatus, resend, confirm };
 }
