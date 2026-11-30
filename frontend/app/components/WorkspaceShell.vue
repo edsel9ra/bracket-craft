@@ -192,6 +192,7 @@ onMounted(() => {
               <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
               <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
+              <NuxtLink to="/account/privacy" role="menuitem" @click="accountMenuOpen = false">{{ t('privacy.title') }}</NuxtLink>
               <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
             </div>
           </div>
@@ -242,6 +243,7 @@ onMounted(() => {
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
               <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
+              <NuxtLink to="/account/privacy" class="workspace-mobile-account-link">{{ t('privacy.title') }}</NuxtLink>
               <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
             </div>
             <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>

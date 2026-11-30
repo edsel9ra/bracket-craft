@@ -34,9 +34,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Añadir gestión de privacidad de cuenta y desvinculación.** RF-001, RF-003–RF-008, RF-010–RF-014; RNF-004.
+- [x] **T7. Añadir gestión de privacidad de cuenta y desvinculación.** RF-001, RF-003–RF-008, RF-010–RF-014; RNF-004.
   - Rojo → verde: no hay acciones de privacidad o no se explica el bloqueo → flujo Cuenta y Google con resumen, estados vacío/error/caducidad, confirmación de borrado y retorno al login.
   - Hecho cuando: `node --test --experimental-strip-types tests/personal-data-account.test.ts` y `pnpm run typecheck` en frontend.
+  - Evidencia: `ENOENT … /account/privacy.vue`, `2 fail` → `2 pass, 0 fail`; typecheck sin errores.
 - [ ] **T8. Añadir trámite de jugador en Workspace y entrega al destinatario.** RF-002, RF-004–RF-007, RF-009–RF-010, RF-014; RNF-004.
   - Rojo → verde: falta expediente o se muestra acción sin permiso → cola acotada, confirmación, denegación, estado de conservación y descarga privada del destinatario sin permiso de Workspace.
   - Hecho cuando: `node --test --experimental-strip-types tests/personal-data-workspace.test.ts` en frontend, con escenarios normal, vacío, error y pérdida de acceso; lint y typecheck.
