@@ -24,6 +24,7 @@ DEVELOPMENT_REDIS_URL = "redis://localhost:6379/0"
 
 JWT_ALGORITHMS = Literal["HS256", "HS384", "HS512"]
 DEVELOPMENT_ENVS = {"development", "dev", "local"}
+DEFAULT_AUTH_TOTP_RATE_LIMIT = 5
 
 
 class Settings(BaseSettings):
@@ -50,7 +51,7 @@ class Settings(BaseSettings):
     csrf_cookie_name: str = "bc_csrf_token"
     csrf_token_ttl_seconds: int = Field(default=3600, ge=300, le=86400)
     auth_login_rate_limit: int = Field(default=10, ge=1, le=1000)
-    auth_totp_rate_limit: int = Field(default=5, ge=1, le=1000)
+    auth_totp_rate_limit: int = Field(default=DEFAULT_AUTH_TOTP_RATE_LIMIT, ge=1, le=1000)
     auth_register_rate_limit: int = Field(default=5, ge=1, le=1000)
     auth_password_reset_rate_limit: int = Field(default=5, ge=1, le=1000)
     storage_provider: Literal["s3", "gcs"] = "s3"
@@ -113,6 +114,8 @@ class Settings(BaseSettings):
     def validate_security_settings(self) -> "Settings":
         environment = self.app_env.lower().strip()
         if environment not in DEVELOPMENT_ENVS:
+            if self.auth_totp_rate_limit > DEFAULT_AUTH_TOTP_RATE_LIMIT:
+                raise ValueError(f"AUTH_TOTP_RATE_LIMIT no puede superar {DEFAULT_AUTH_TOTP_RATE_LIMIT} fuera de desarrollo")
             if self.jwt_secret == DEVELOPMENT_JWT_SECRET:
                 raise ValueError("JWT_SECRET debe cambiarse antes de ejecutar fuera de desarrollo")
             if self.player_data_key == DEVELOPMENT_PLAYER_DATA_KEY:

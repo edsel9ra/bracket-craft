@@ -182,6 +182,8 @@ Es idempotente e imprime el `tournament_id`. Credenciales demo:
 
 La 054 activa TOTP para ambas cuentas mediante la configuración normal. El secreto Base32 de prueba es `IJZGCY3LMV2EG4TBMZ2EIZLWKRHVIUBB` (SHA-1, seis dígitos y 30 s); no es `TOTP_SECRET_KEY`, que debe estar configurada para ejecutar el seed. El seed y los códigos de ese secreto se rechazan fuera de `development`, `dev` y `local`. Reejecutar el seed conserva el factor existente; si difiere, avisa de que el E2E determinista requiere una base demo limpia. No resetear un factor existente. `workspaceSession.ts` completa `/auth/totp` y `totpCodes.ts` espera y reserva el siguiente intervalo por cuenta en `.auth/`; así el seed, el setup y otros logins no repiten un intervalo. Mantén trazas, capturas y vídeo de Playwright desactivados en esos flujos. Ver [despliegue 054](docs/despliegue-segundo-factor.md).
 
+El arnés realtime eleva a 1000 por 60 s las cuotas de login y TOTP solo en desarrollo. Fuera de desarrollo, `AUTH_TOTP_RATE_LIMIT` no puede superar 5 por IP y cuenta cada 60 s; el arnés no cambia el anti-replay ni la exigencia por rol.
+
 ### Verificación rectificativa completa (033, criterios 1–9)
 
 1. Editor Workspace → solicitud con propuesta, motivo/evidencia, actor, fecha y versión base; las inválidas no persisten.
