@@ -116,7 +116,9 @@ async function open() {
 async function resolveCase(row: PlayerPrivacyCase, action: 'erase' | 'revoke') {
   await run(async current => {
     const title = t(`privacy.player.${action}`);
-    if (!await confirm({ title, message: t(`privacy.player.confirm.${action}`), confirmLabel: title, tone: 'danger' }) || !current()) return;
+    const target = t('privacy.player.target', { name: `${row.first_name} ${row.last_name}`, id: row.player_id });
+    const message = `${target} ${t(`privacy.player.confirm.${action}`)}`;
+    if (!await confirm({ title, message, confirmLabel: title, tone: 'danger' }) || !current()) return;
     if (action === 'revoke') await api.revokePlayer(row.id);
     else await api.erasePlayer(row.id);
     if (current()) await readPage(current, offset.value);
@@ -171,6 +173,7 @@ function formatDate(value: string) {
           <button v-if="error && !rows.length" type="button" class="button-secondary" :disabled="busy" @click="refresh()">{{ t('privacy.retry') }}</button>
           <Surface v-for="row in rows" :key="row.id" as="article">
             <h3>{{ row.first_name }} {{ row.last_name }} · {{ t(`privacy.player.purpose.${row.purpose}`) }}</h3>
+            <p class="player-reference">{{ t('privacy.player.reference', { id: row.player_id }) }}</p>
             <p>{{ t(`privacy.player.status.${row.status}`) }} · {{ t(`privacy.player.kind.${row.requester_kind}`) }}</p>
             <p>{{ t('privacy.player.expiry', { date: formatDate(row.expires_at) }) }}</p>
             <div class="privacy-buttons">
@@ -191,6 +194,7 @@ function formatDate(value: string) {
 <style scoped>
 .player-privacy { display: grid; gap: var(--space-4); padding-block: var(--space-4); }
 .privacy-buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.player-reference { overflow-wrap: anywhere; }
 form label { display: block; }
 form input:not([type='checkbox']), form select { display: block; width: 100%; }
 </style>

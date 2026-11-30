@@ -3,6 +3,14 @@ import { assertNoDocumentOverflow } from './publicPolishChecks.ts';
 import { assertTheme, auditTheme, waitThemeHydration } from './themeChecks.ts';
 
 const id = '05500000-0000-4000-8000-000000000001';
+const erasures = [
+  { id: '05500000-0000-4000-8000-000000000002', player_id: '05500000-0000-4000-8000-000000000003' },
+  { id: '05500000-0000-4000-8000-000000000004', player_id: '05500000-0000-4000-8000-000000000005' },
+] as const;
+const erasureRows = erasures.map(target => ({
+  ...target, first_name: 'Jugador', last_name: 'Sintético', purpose: 'erasure',
+  requester_kind: 'player', status: 'pending', expires_at: '2035-01-01T00:00:00Z',
+}));
 const queue = '**/api/v1/privacy/player/requests';
 
 test('F19: prepared Workspace session can review and revoke a request by keyboard', async ({ page, context, baseURL }, info) => {
@@ -25,6 +33,12 @@ test('F19: prepared Workspace session can review and revoke a request by keyboar
     if (route.request().url().endsWith(`/${id}/revoke`)) {
       expect(route.request().method()).toBe('POST');
       rows = [];
+      return route.fulfill({ status: 204, headers: replyHeaders });
+    }
+    if (route.request().url().endsWith('/erase')) {
+      expect(route.request().method()).toBe('POST');
+      expect(new URL(route.request().url()).pathname).toBe(`/api/v1/privacy/player/requests/${erasures[1].id}/erase`);
+      rows = rows.filter(row => row !== erasureRows[1]);
       return route.fulfill({ status: 204, headers: replyHeaders });
     }
     return route.fulfill({ status, json: rows, headers: replyHeaders });
@@ -53,6 +67,21 @@ test('F19: prepared Workspace session can review and revoke a request by keyboar
   await expect(dialog.getByRole('button', { name: 'Denegar o revocar' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByText('No hay expedientes en esta página.')).toBeVisible();
+
+  rows = erasureRows;
+  await page.reload();
+  const cards = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Jugador Sintético · Borrado' }) });
+  await expect(cards).toHaveCount(2);
+  const first = cards.filter({ hasText: erasures[0].player_id });
+  const second = cards.filter({ hasText: erasures[1].player_id });
+  await expect(first).toBeVisible();
+  await second.getByRole('button', { name: 'Confirmar borrado' }).press('Enter');
+  const eraseDialog = page.getByRole('dialog', { name: 'Confirmar borrado' });
+  await expect(eraseDialog).toContainText(erasures[1].player_id);
+  await expect(eraseDialog).not.toContainText(erasures[0].player_id);
+  await eraseDialog.getByRole('button', { name: 'Confirmar borrado' }).click();
+  await expect(second).toHaveCount(0);
+  await expect(first).toBeVisible();
 
   status = 503;
   await page.reload();
