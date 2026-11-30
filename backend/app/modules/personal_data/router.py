@@ -24,6 +24,7 @@ from app.modules.totp import service as totp_service
 router = APIRouter(prefix="/privacy", tags=["personal data"])
 Purpose = Literal["export", "erasure"]
 PRIVATE = {"Cache-Control": "no-store"}
+MAX_EXPORT_ZIP_BYTES = 50 * 1024 * 1024
 
 
 class AccountRequest(BaseModel):
@@ -107,12 +108,14 @@ async def _player_download(document: dict, keys: list[str]) -> Response:
                 if image is None:
                     continue
                 file_count += 1
-                if archive.tell() + len(image) > 50 * 1024 * 1024:
-                    raise StorageError("La exportación supera el tamaño máximo")
+                if archive.tell() + len(image) > MAX_EXPORT_ZIP_BYTES:
+                    return _download(content, "json")
                 output.writestr(f"photos/{file_count}.jpg", image)
     except StorageError:
         raise HTTPException(503, "Los archivos no están disponibles", headers=PRIVATE) from None
-    return _download(archive.getvalue(), "zip") if file_count else _download(content, "json")
+    if file_count and archive.tell() <= MAX_EXPORT_ZIP_BYTES:
+        return _download(archive.getvalue(), "zip")
+    return _download(content, "json")
 
 
 async def _limit_proof(request: Request, user: UUID) -> None:

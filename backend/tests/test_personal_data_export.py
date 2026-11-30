@@ -99,6 +99,17 @@ async def test_player_download_revalidates_photos_after_reading_storage(monkeypa
         assert json.loads(response.body) == document
 
 
+async def test_player_export_over_the_zip_budget_still_returns_json(monkeypatch):
+    storage = AsyncMock()
+    storage.read_export_object.return_value = b"\xff\xd8\xff" + b"x" * (26 * 1024 * 1024)
+    monkeypatch.setattr(router, "get_object_storage", lambda: storage)
+    document = {"player": {"name": "Fixture"}}
+    response = await router._player_download(document, ["photo-1", "photo-2"])
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.media_type == "application/json"
+    assert json.loads(response.body) == document
+
+
 async def test_player_export_decrypts_only_the_authorized_case(database_admin_url):
     async with throwaway_database(database_admin_url, last=73) as db:
         await db.execute(SEED_SQL)
