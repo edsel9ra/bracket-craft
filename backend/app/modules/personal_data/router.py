@@ -335,19 +335,23 @@ async def download_player(
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "privacy" or len(token) != 43:
         raise case_not_found()
-    params = {"case": case, "session": digest(token)}
-    async with db.begin():
-        await set_rls_context(db, None, None)
-        row = (await db.execute(
-            text("SELECT * FROM public.privacy_export_player(:case, :session, :key)"),
-            {**params, "key": get_settings().player_data_key},
-        )).mappings().one_or_none()
-        if row is None:
-            raise case_not_found()
+    params = {"case": case, "session": digest(token), "key": get_settings().player_data_key}
+
+    async def read_case():
+        async with db.begin():
+            await set_rls_context(db, None, None)
+            row = (await db.execute(
+                text("SELECT * FROM public.privacy_export_player(:case, :session, :key)"), params,
+            )).mappings().one_or_none()
+            if row is None:
+                raise case_not_found()
+            return row
+
+    row = await read_case()
+    if not row["object_keys"]:
+        return _download(json.dumps(row["document"], ensure_ascii=False).encode(), "json")
     response = await _player_download(row["document"], row["object_keys"])
-    async with db.begin():
-        await set_rls_context(db, None, None)
-        valid = await db.scalar(text("SELECT public.privacy_player_delivery_valid(:case, :session)"), params)
-        if not valid:
-            raise case_not_found()
+    current = await read_case()
+    if not set(row["object_keys"]).issubset(current["object_keys"]):
+        return _download(json.dumps(current["document"], ensure_ascii=False).encode(), "json")
     return response

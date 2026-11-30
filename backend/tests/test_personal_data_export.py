@@ -1,6 +1,7 @@
 import json
+from contextlib import asynccontextmanager
 from io import BytesIO
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -61,6 +62,41 @@ async def test_player_export_uses_zip_only_for_available_files(monkeypatch, obje
         with ZipFile(BytesIO(result.body)) as archive:
             assert archive.namelist() == ["personal-data.json", "photos/1.jpg"]
             assert archive.read("photos/1.jpg") == object_value
+
+
+@pytest.mark.parametrize("still_authorized", [True, False, None])
+async def test_player_download_revalidates_photos_after_reading_storage(monkeypatch, still_authorized):
+    document = {"player": {"name": "Fixture"}}
+    initial = {"document": document, "object_keys": ["owned-object"]}
+    current = (
+        {**initial, "object_keys": ["owned-object"] if still_authorized else []}
+        if still_authorized is not None else None
+    )
+    storage = AsyncMock()
+    storage.read_export_object.return_value = b"\xff\xd8\xffphoto"
+    monkeypatch.setattr(router, "get_object_storage", lambda: storage)
+    monkeypatch.setattr(router, "set_rls_context", AsyncMock())
+    db = AsyncMock()
+    db.execute.side_effect = [
+        Mock(**{"mappings.return_value.one_or_none.return_value": row}) for row in (initial, current)
+    ]
+
+    @asynccontextmanager
+    async def transaction():
+        yield
+
+    db.begin = transaction
+    if still_authorized is None:
+        with pytest.raises(HTTPException) as unavailable:
+            await router.download_player(uuid4(), "Privacy " + "t" * 43, db)
+        assert unavailable.value.status_code == 404
+        return
+    response = await router.download_player(uuid4(), "Privacy " + "t" * 43, db)
+    if still_authorized:
+        assert response.media_type == "application/zip"
+    else:
+        assert response.media_type == "application/json"
+        assert json.loads(response.body) == document
 
 
 async def test_player_export_decrypts_only_the_authorized_case(database_admin_url):
