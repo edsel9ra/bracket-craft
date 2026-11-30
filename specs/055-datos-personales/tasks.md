@@ -1,6 +1,6 @@
 # Tareas — Spec 055: Datos personales y desvinculación de Google (F19)
 
-Estado: propuestas, pendientes de aprobación junto con el [plan](plan.md).
+Estado: aprobadas el 2026-11-30 junto con el [plan](plan.md) («Apruebo el plan y las tareas, empieza por T1»).
 
 Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba o comprobación esperada en rojo, terminar en verde y registrar ambos resultados. Los nombres de suites nuevas son previstos. Usar PostgreSQL, Redis y las URLs de prueba de AGENTS (opt-in con `RUN_DATABASE_TESTS=1`); no probar con cuentas ni datos reales.
 

@@ -1,6 +1,6 @@
 # Spec 055 — Borrado y exportación de datos personales y desvinculación de Google (F19)
 
-Estado: aprobada el 2026-11-30 («Apruebo la spec 055»). DA-1–DA-4 resueltas el 2026-11-30 («todas (a)»). Plan y tareas pendientes de aprobación.
+Estado: aprobada el 2026-11-30 («Apruebo la spec 055»). DA-1–DA-4 resueltas el 2026-11-30 («todas (a)»). Plan y tareas aprobados el 2026-11-30 («Apruebo el plan y las tareas, empieza por T1»).
 
 ## Decisiones del usuario (2026-11-30)
 

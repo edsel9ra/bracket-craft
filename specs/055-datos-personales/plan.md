@@ -1,6 +1,6 @@
 # Plan — Spec 055: Datos personales y desvinculación de Google (F19)
 
-Estado: propuesto, pendiente de aprobación, junto con las [tareas](tasks.md). La [spec](spec.md) fue aprobada el 2026-11-30; DA-1–DA-4 se aplican sin reabrirlas.
+Estado: aprobado el 2026-11-30 junto con las [tareas](tasks.md) («Apruebo el plan y las tareas, empieza por T1»). La [spec](spec.md) fue aprobada el 2026-11-30; DA-1–DA-4 se aplican sin reabrirlas.
 
 ## 1. Alcance y bloques
 
