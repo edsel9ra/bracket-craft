@@ -69,6 +69,14 @@ test('054: use the safe server destination first, with no challenge or login loo
   assert.equal(totpDestination('/auth/totp?redirect=/login', '/%6cogin'), '');
 });
 
+test('054 review: an enrolled member can return to the account TOTP page after the challenge', async () => {
+  const landing = createLoginLanding({ organizationId: 'org' }, async () => assert.fail('unexpected platform probe'));
+  const target = '/account/totp?view=status#factor';
+  assert.equal(await landing(totpDestination(null, target), '/organization'), target);
+  assert.equal(await landing(totpDestination(target, '/workspace'), '/organization'), target);
+  assert.deepEqual(totpRedirect('/account/totp', target), { path: '/account/totp', query: {} });
+});
+
 test('054: a challenge error is generic and the role guard only handles its exact 403', () => {
   assert.deepEqual(totpError({ status: 401, data: { detail: 'internal' } }), { key: 'totp.error.invalid' });
   assert.deepEqual(totpError({ response: { status: 429, headers: new Headers({ 'Retry-After': '60' }) } }),
@@ -105,7 +113,7 @@ test('054 review: role gates retain the internal destination through enrollment 
   }
   const { totpRedirect } = await import('../app/utils/totp.ts');
   assert.deepEqual(totpRedirect('/login', target), { path: '/login', query: { redirect: target } });
-  for (const bad of ['//evil.test/path', '/%6cogin', '/account/totp?redirect=/workspace', undefined]) {
+  for (const bad of ['//evil.test/path', '/%6cogin', undefined]) {
     assert.deepEqual(totpRedirect('/login', bad), { path: '/login', query: {} });
   }
   assert.match(read('pages/account/totp.vue'), /:to="loginDestination"/);
