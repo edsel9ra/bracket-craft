@@ -273,13 +273,13 @@ async def open_player(
         case = await db.scalar(
             text("""
                 SELECT public.privacy_open_player(
-                    :session, :org, :player, :purpose, :kind, :email, :accredited, :mandate, :digest
+                    :session, :org, :player, :purpose, :kind, :email, :accredited, :mandate, :digest, :key
                 )
             """),
             {"session": session, "org": context.organization_id, "player": payload.player_id,
              "purpose": payload.purpose, "kind": payload.requester_kind, "email": payload.recipient_email,
              "accredited": payload.identity_accredited, "mandate": payload.mandate_accredited,
-             "digest": digest(code) if code else None},
+             "digest": digest(code) if code else None, "key": get_settings().player_data_key if code else None},
         )
         if not case:
             raise case_not_found()

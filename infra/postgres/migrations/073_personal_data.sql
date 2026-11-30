@@ -69,7 +69,7 @@ ALTER TABLE public.account_security_events
     );
 
 ALTER TABLE public.player_privacy_requests
-    ADD COLUMN recipient_email VARCHAR(254),
+    ADD COLUMN recipient_email BYTEA,
     ADD COLUMN delivery_code_digest VARCHAR(64) CHECK (delivery_code_digest ~ '^[a-f0-9]{64}$'),
     ADD COLUMN delivery_session_digest VARCHAR(64) CHECK (delivery_session_digest ~ '^[a-f0-9]{64}$'),
     ADD COLUMN delivery_session_expires_at TIMESTAMPTZ,
@@ -129,7 +129,7 @@ $$;
 
 CREATE FUNCTION public.privacy_open_player(
     p_session UUID, p_org UUID, p_player UUID, p_purpose TEXT, p_kind TEXT, p_email TEXT,
-    p_identity_confirmed BOOLEAN, p_mandate_confirmed BOOLEAN, p_digest TEXT
+    p_identity_confirmed BOOLEAN, p_mandate_confirmed BOOLEAN, p_digest TEXT, p_key TEXT
 )
 RETURNS UUID LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
@@ -141,7 +141,7 @@ BEGIN
        OR p_kind IS NULL OR p_kind NOT IN ('player', 'representative')
        OR (p_kind = 'representative' AND p_mandate_confirmed IS DISTINCT FROM TRUE)
        OR p_purpose IS NULL OR p_purpose NOT IN ('export', 'erasure')
-       OR (p_purpose = 'export' AND (COALESCE(p_email, '') = '' OR p_digest IS NULL))
+       OR (p_purpose = 'export' AND (COALESCE(p_email, '') = '' OR p_digest IS NULL OR COALESCE(p_key, '') = ''))
        OR (p_purpose = 'erasure' AND (p_email IS NOT NULL OR p_digest IS NOT NULL))
        OR NOT public.sanction_member_has_permission(p_org, 'MANAGE_PERSONAL_DATA_REQUESTS')
        OR public.account_org_totp_blocked(p_org) THEN
@@ -159,7 +159,7 @@ BEGIN
     ) VALUES (
         p_org, p_player, v_member, p_kind, p_purpose,
         CASE WHEN p_purpose = 'export' THEN 'authorized' ELSE 'pending' END,
-        clock_timestamp() + INTERVAL '24 hours', p_email, p_digest
+        clock_timestamp() + INTERVAL '24 hours', public.pgp_sym_encrypt(p_email, p_key), p_digest
     ) RETURNING id INTO v_id;
     INSERT INTO public.administrative_audit_logs (
         organization_id, entity_type, entity_id, action, payload, performed_by_member_id
@@ -214,11 +214,11 @@ $$;
 REVOKE ALL ON FUNCTION public.privacy_player_delivery_allowed(UUID, UUID) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.privacy_open_account(UUID, TEXT),
     public.privacy_confirm_account(UUID, UUID, TEXT, TEXT, BIGINT),
-    public.privacy_open_player(UUID, UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, TEXT),
+    public.privacy_open_player(UUID, UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, TEXT, TEXT),
     public.privacy_redeem_player(UUID, TEXT, TEXT), public.privacy_player_delivery_valid(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.privacy_open_account(UUID, TEXT),
     public.privacy_confirm_account(UUID, UUID, TEXT, TEXT, BIGINT),
-    public.privacy_open_player(UUID, UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, TEXT),
+    public.privacy_open_player(UUID, UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, TEXT, TEXT),
     public.privacy_redeem_player(UUID, TEXT, TEXT), public.privacy_player_delivery_valid(UUID, TEXT) TO bracket_app;
 
 CREATE TABLE public.privacy_google_proofs (

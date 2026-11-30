@@ -59,7 +59,9 @@ async def test_player_case_checks_accreditation_tenant_and_delivery(database_adm
             RETURNING id
         """, org)
         digest, session = "a" * 64, "b" * 64
-        create_sql = "SELECT privacy_open_player($1, $2, $3, 'export', 'representative', 'recipient@example.test', $4, $5, $6)"
+        create_sql = """SELECT privacy_open_player(
+            $1, $2, $3, 'export', 'representative', 'recipient@example.test', $4, $5, $6, 'fixture-player-key'
+        )"""
         async with db.transaction():
             await db.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
             await db.fetchval("SELECT set_config('app.current_organization_id', $1, true)", str(org))
@@ -81,6 +83,10 @@ async def test_player_case_checks_accreditation_tenant_and_delivery(database_adm
             SELECT payload = '{}'::jsonb AND performed_by_member_id IS NOT NULL
             FROM administrative_audit_logs WHERE entity_id = $1 AND action = 'ACCREDIT_PLAYER_PRIVACY_REQUEST'
         """, case)
+        assert await db.fetchval(
+            "SELECT pgp_sym_decrypt(recipient_email, 'fixture-player-key') FROM player_privacy_requests WHERE id = $1",
+            case,
+        ) == "recipient@example.test"
         await db.execute("UPDATE organization_users SET is_active = FALSE WHERE organization_id = $1", org)
         async with db.transaction():
             await db.execute("SET LOCAL ROLE bracket_app")

@@ -62,7 +62,7 @@ async def test_erasure_removes_personal_fields_but_keeps_sporting_reference(data
             await db.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
             await db.fetchval("SELECT set_config('app.current_organization_id', $1, true)", str(org))
             case = await db.fetchval("""
-                SELECT privacy_open_player($1, $2, $3, 'erasure', 'player', NULL, TRUE, FALSE, NULL)
+                SELECT privacy_open_player($1, $2, $3, 'erasure', 'player', NULL, TRUE, FALSE, NULL, NULL)
             """, SESSION_A, org, player)
             erase = "SELECT privacy_erase_player($1, $2, $3)"
             assert not await db.fetchval(erase, SESSION_A, uuid4(), case)
