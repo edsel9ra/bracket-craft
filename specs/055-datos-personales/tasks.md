@@ -30,6 +30,7 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
   - Rojo → verde: siguen visibles identidad/foto o cambian actas o cifras → suprimir datos prescindibles y nuevas firmas, mantener originales idénticos y ejecutar limpieza idempotente con reintento sin Redis público; probar otra organización, archivo compartido y permiso perdido.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_player_erasure.py tests/test_personal_data_worker.py tests/test_public_player_profile_endpoint.py` en backend, más suite con BD, `python -m compileall -q app`, Ruff y Bandit.
   - Evidencia focalizada: `1 failed` (función de borrado ausente) → `76 passed` con PostgreSQL, ficha pública, catálogo y contrato de entorno. La prueba conserva la versión publicada y la referencia deportiva, comprueba la foto compartida, la pérdida de permiso y el reintento privado.
+  - Suite con BD por tramos: primer tramo `2516 passed, 4 skipped` antes de interrumpir el bucle privado sin aislar en una prueba del worker; resto `2982 passed, 20 failed` antes de actualizar los inventarios de cuerpos JSON y claves foráneas y el contrato de edad. Los archivos afectados quedaron verdes con `46 passed` (worker) y `291 passed` (contratos). No fue una única corrida verde de principio a fin.
 
 ## Bloque B — frontend, E2E y documentación
 

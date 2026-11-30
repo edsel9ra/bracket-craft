@@ -438,7 +438,7 @@ async def test_listing_keeps_the_rosters_of_another_organization_isolated(
 def test_write_responses_keep_the_contract_without_age():
     assert "age" not in RosterPlayerResponse.model_fields
     assert set(RosterPlayerResponse.model_fields) == EXPECTED_WRITE_KEYS
-    assert RosterPlayerListResponse.model_fields["age"].annotation is int
+    assert RosterPlayerListResponse.model_fields["age"].annotation == (int | None)
     assert set(RosterPlayerListResponse.model_fields) == EXPECTED_LIST_KEYS
     assert set(BulkRosterPlayerResponse.model_fields["players"].annotation.__args__) == {
         RosterPlayerResponse
