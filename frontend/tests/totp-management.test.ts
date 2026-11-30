@@ -7,9 +7,16 @@ import { shallowRef } from 'vue';
 
 import * as api from '../app/utils/api.ts';
 import * as navigation from '../app/utils/navigation.ts';
-import { isTotpRequired, managementActions, totpRedirect } from '../app/utils/totp.ts';
+import { isTotpRequired, managementActions, totpDestination, totpRedirect } from '../app/utils/totp.ts';
 
 const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
+
+function loadModule(path: string, globals: Record<string, unknown>) {
+  const exports = {};
+  const script = ts.transpileModule(read(path), { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  runInNewContext(script.outputText, { ...globals, exports });
+  return exports;
+}
 
 test('054: an inactive factor can be activated, but a required factor cannot be disabled', () => {
   assert.deepEqual(managementActions(null), []);
@@ -79,16 +86,10 @@ test('054 review: enrollment offers a switch from a protected organization to an
       '~/utils/api': api, '~/utils/navigation': navigation, '~/utils/totp': { isTotpRequired, totpRedirect },
     })[specifier],
   };
-  function loadModule(path: string) {
-    const exports = {};
-    const script = ts.transpileModule(read(path), { compilerOptions: { module: ts.ModuleKind.CommonJS } });
-    runInNewContext(script.outputText, { ...globals, exports });
-    return exports;
-  }
-  const { default: guard } = loadModule('middleware/auth.ts') as {
+  const { default: guard } = loadModule('middleware/auth.ts', globals) as {
     default: (to: typeof workspace) => Promise<void>;
   };
-  const { useOrganizationSwitch } = loadModule('composables/useOrganizationSwitch.ts') as {
+  const { useOrganizationSwitch } = loadModule('composables/useOrganizationSwitch.ts', globals) as {
     useOrganizationSwitch: () => {
       switchOrganization: (id: string) => Promise<void>;
       organizationError: { value: string | null };
@@ -113,6 +114,53 @@ test('054 review: enrollment offers a switch from a protected organization to an
   assert.equal(auth.organizationId, 'B');
   assert.equal(organizationError.value, null);
   assert.deepEqual(redirects.slice(1), ['/workspace']);
+});
+
+test('054 review: switching between protected organizations discards the old calendar destination', async () => {
+  const calendar = '/workspace/tournaments/tournament-in-a/calendar?stage=stage-in-a';
+  const auth = {
+    organizationId: 'A',
+    async verifyWorkspace() {
+      throw { status: 403, data: { code: 'TOTP_REQUIRED' } };
+    },
+  };
+  const route = totpRedirect('/account/totp', calendar);
+  const replacements: unknown[] = [];
+  const globals = {
+    URL,
+    shallowRef,
+    useAuthStore: () => auth,
+    useRoute: () => route,
+    useTournamentsStore: () => ({ clear() {} }),
+    useI18n: () => ({}),
+    useApi: () => ({ request: () => assert.fail('the selected organization should have a Workspace fallback') }),
+    navigateTo: (target: typeof route, options: { replace: boolean }) => {
+      assert.equal(target.path, '/account/totp');
+      route.query = target.query;
+      replacements.push(options.replace);
+    },
+    require: (specifier: string) => ({
+      '~/utils/api': api, '~/utils/navigation': navigation, '~/utils/totp': { isTotpRequired, totpDestination, totpRedirect },
+    })[specifier],
+  };
+  const { useOrganizationSwitch } = loadModule('composables/useOrganizationSwitch.ts', globals) as {
+    useOrganizationSwitch: () => { switchOrganization: (id: string) => Promise<void> };
+  };
+  const { useLoginLanding } = loadModule('composables/useLoginLanding.ts', globals) as {
+    useLoginLanding: () => (destination: unknown) => Promise<string>;
+  };
+  const { switchOrganization } = useOrganizationSwitch();
+  await switchOrganization('A');
+  assert.equal(route.query.redirect, calendar);
+  await switchOrganization('B');
+  assert.equal(auth.organizationId, 'B');
+  const login = totpRedirect('/login', route.query.redirect);
+  assert.equal(await useLoginLanding()(login.query.redirect), '/workspace');
+  assert.equal(route.query.redirect, undefined);
+  assert.deepEqual(replacements, [true]);
+
+  await switchOrganization('A');
+  assert.deepEqual(replacements, [true]);
 });
 
 test('054 review: TOTP password forms accept 128 Unicode code points without browser truncation', async () => {

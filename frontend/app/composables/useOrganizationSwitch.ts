@@ -28,7 +28,12 @@ export function useOrganizationSwitch() {
       }
     } catch (cause) {
       if (isTotpRequired(cause)) {
-        if (route.path !== '/account/totp') {
+        if (route.path === '/account/totp') {
+          const { redirect, ...query } = route.query;
+          if (redirect !== undefined) {
+            await navigateTo({ path: route.path, query }, { replace: true });
+          }
+        } else {
           await navigateTo(totpRedirect('/account/totp', route.path === '/workspace' ? route.fullPath : '/workspace'));
         }
         return;
