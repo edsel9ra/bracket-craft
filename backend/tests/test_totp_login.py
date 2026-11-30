@@ -37,7 +37,7 @@ class Limiter:
     async def eval(self, script, nkeys, *args):
         keys = args[:nkeys]
         window, *limits = args[nkeys:]
-        if self.unavailable and limits[0] == "5":
+        if self.unavailable:
             raise RedisConnectionError("fixture offline")
         for key in keys:
             self.keys[key] = self.keys.get(key, 0) + 1
@@ -166,9 +166,13 @@ async def test_password_change_cancel_and_expiry_invalidate_attempts(account):
         assert result.status_code == 401 and result.json()["code"] == "TOTP_INVALID"
 
 
-async def test_second_factor_limits_survive_fresh_attempts_and_fail_closed(account):
+@pytest.mark.parametrize("configured_limit", [None, 7], ids=["default", "override"])
+async def test_second_factor_limits_survive_fresh_attempts_and_fail_closed(account, monkeypatch, configured_limit):
     client, db, limiter = account
-    for _ in range(5):
+    settings = get_settings()
+    if configured_limit is not None:
+        monkeypatch.setattr(settings, "auth_totp_rate_limit", configured_limit)
+    for _ in range(settings.auth_totp_rate_limit):
         await pending(client)
         assert (await client.post(f"{CHALLENGE}/verify", json=proof(code="invalid"))).status_code == 401
     await pending(client)

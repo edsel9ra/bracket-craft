@@ -19,6 +19,24 @@ def production_settings():
     )
 
 
+def test_totp_rate_limit_defaults_to_five_in_production(monkeypatch):
+    monkeypatch.delenv("AUTH_TOTP_RATE_LIMIT", raising=False)
+    assert production_settings().auth_totp_rate_limit == 5
+
+
+@pytest.mark.parametrize("limit", [1, 7, 1000])
+def test_totp_rate_limit_is_read_from_environment(monkeypatch, limit):
+    monkeypatch.setenv("AUTH_TOTP_RATE_LIMIT", str(limit))
+    assert Settings(_env_file=None, app_env="development").auth_totp_rate_limit == limit
+
+
+@pytest.mark.parametrize("limit", ["0", "1001", "invalid"])
+def test_totp_rate_limit_rejects_invalid_environment_values(monkeypatch, limit):
+    monkeypatch.setenv("AUTH_TOTP_RATE_LIMIT", limit)
+    with pytest.raises(ValueError, match="auth_totp_rate_limit"):
+        Settings(_env_file=None, app_env="development")
+
+
 @pytest.mark.parametrize(
     "key",
     [None, DEVELOPMENT_KEY, "t" * 31, "j" * 40, "p" * 40, "w" * 40],

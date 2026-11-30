@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     csrf_cookie_name: str = "bc_csrf_token"
     csrf_token_ttl_seconds: int = Field(default=3600, ge=300, le=86400)
     auth_login_rate_limit: int = Field(default=10, ge=1, le=1000)
+    auth_totp_rate_limit: int = Field(default=5, ge=1, le=1000)
     auth_register_rate_limit: int = Field(default=5, ge=1, le=1000)
     auth_password_reset_rate_limit: int = Field(default=5, ge=1, le=1000)
     storage_provider: Literal["s3", "gcs"] = "s3"

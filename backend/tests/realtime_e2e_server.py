@@ -300,6 +300,7 @@ async def lifespan(app):
     main.sio.on('connect', connect_socket_after_barrier)
     main.SOCKET_REVALIDATION_SECONDS = 2
     main.settings.auth_login_rate_limit = 1000
+    main.settings.auth_totp_rate_limit = 1000
     async with original_lifespan(app):
         task = asyncio.create_task(control_loop())
         try:
