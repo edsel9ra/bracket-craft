@@ -368,7 +368,7 @@ No hay variables de entorno nuevas ni cambios en `.env.example`, `docker-compose
 3. **Deriva de la regla duplicada del cierre de inscripción.** Mitigación: prueba de equivalencia contra el 409 real y una sola función pura reutilizada por las dos pantallas que muestran el aviso.
 4. **Pydantic y claves nuevas.** `TournamentRulesConfig` no prohíbe campos extra por sí mismo; el rechazo real lo da `RULES_SCHEMA`. Mitigación: declarar los campos en ambos sitios y probar que una clave desconocida sigue fallando.
 5. **Doble modificación de `POST /segments`** en H3 y H4. Mitigación: H3 define el campo y H4 solo añade la comprobación de tamaño, con orden de validación documentado.
-6. **Presupuesto E2E** (job 25 min, vista 4 min). Mitigación: escenario acotado, sin esperas fijas y con `retries: 0`.
+6. **Presupuesto E2E** (job 25 min, vista 6 min). Mitigación: escenario acotado, sin esperas fijas y con `retries: 0`.
 7. **Retiro y proyección interna.** Confundir «respuestas públicas sin cambios» con «proyección interna sin cambios». Mitigación: prueba explícita de que `v_public_tournament_players` deja de listar al retirado.
 
 ## 12. Verificación de constitución

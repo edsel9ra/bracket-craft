@@ -68,6 +68,7 @@ API_ENV = frozenset(
         "AUTH_LOGIN_RATE_LIMIT",
         "AUTH_PASSWORD_RESET_RATE_LIMIT",
         "AUTH_REGISTER_RATE_LIMIT",
+        "AUTH_TOTP_RATE_LIMIT",
         "CORS_ALLOWED_ORIGINS",
         "CSRF_COOKIE_NAME",
         "CSRF_TOKEN_TTL_SECONDS",
@@ -106,6 +107,7 @@ API_ENV = frozenset(
         "STORAGE_SECRET_KEY",
         "STORAGE_SIGNING_ENDPOINT_URL",
         "WEBHOOK_SECRET_KEY",
+        "TOTP_SECRET_KEY",
     }
 )
 

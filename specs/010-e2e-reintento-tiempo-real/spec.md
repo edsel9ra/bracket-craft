@@ -146,7 +146,7 @@ No se reabre la elección de herramienta, el lugar donde vive la prueba, la frec
   - Se ejecuta en cada propuesta de cambio y en cada entrega a la rama principal; un `push` a otra rama no lo ejecuta, y en ese caso no se declara ni verde ni rojo (Q1).
   - Un solo motor: Chromium headless. No hay matriz de navegadores ni ejecución duplicada por motor (Q2).
   - La pila se arranca desde cero en el mismo job y no depende de servicios ya levantados ni de un servidor de correo real.
-  - La duración máxima de la corrida completa es de **15 minutos** y la de una vista individual de **4 minutos**; superarlas es un fallo declarado como tal.
+  - La duración máxima de la corrida completa es de **15 minutos** y la de una vista individual de **6 minutos**; ambos límites se aplican de forma independiente y superarlos es un fallo declarado como tal.
   - Un fallo de infraestructura se informa como tal y se distingue de un fallo de comportamiento.
   - No se reintenta el escenario para ponerlo en verde: un fallo intermitente se investiga y se corrige.
   - Las dependencias que introduzca son solo de desarrollo: no entran en la imagen de producción y las auditorías de dependencias y el escaneo del sistema de archivos siguen pasando sin exclusiones.

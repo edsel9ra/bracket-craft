@@ -132,6 +132,7 @@ export const E2E_LABELS = {
   loginEmail: { key: 'auth.email', es: 'Email', en: 'Email' },
   loginPassword: { key: 'auth.password', es: 'Contraseña', en: 'Password' },
   loginSubmit: { key: 'auth.login', es: 'Entrar', en: 'Log in' },
+  totpCode: { key: 'totp.code', es: 'Código de autenticación', en: 'Authenticator code' },
   workspaceReady: { key: 'workspace.private', es: 'Workspace privado', en: 'Private workspace' },
   workspaceTournaments: {
     key: 'workspace.yourTournaments',

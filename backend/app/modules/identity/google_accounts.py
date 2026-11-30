@@ -41,6 +41,7 @@ from app.modules.identity.account_rules import (
 )
 from app.modules.identity.google_claims import GoogleIdentity, sanitize_display_name
 from app.modules.organizations.ordering import ordered_organizations
+from app.modules.totp.service import start_google_login
 
 GOOGLE_PROVIDER = "google"
 
@@ -96,10 +97,14 @@ class LoginResult:
     outcome: LoginOutcome
     user_id: UUID
     organization_id: UUID | None
-    session_token: str
+    session_token: str | None
+    challenge_token: str | None = None
 
 
-async def resolve_login(db: AsyncSession, identity: GoogleIdentity) -> LoginResult:
+async def resolve_login(
+    db: AsyncSession, identity: GoogleIdentity, *, destination: str | None = None,
+    presented_session: UUID | None = None,
+) -> LoginResult:
     """Resuelve la cuenta y la sesión de una identidad ya verificada.
 
     ``identity`` viene de ``google_claims.parse_identity_claims``: sujeto y
@@ -128,7 +133,7 @@ async def resolve_login(db: AsyncSession, identity: GoogleIdentity) -> LoginResu
 
     while True:
         try:
-            return await _resolve_login_once(db, identity, email)
+            return await _resolve_login_once(db, identity, email, destination, presented_session)
         except IntegrityError:
             if attempts_left == 0:
                 raise LoginRejected(LoginOutcome.INCONSISTENT) from None
@@ -136,7 +141,7 @@ async def resolve_login(db: AsyncSession, identity: GoogleIdentity) -> LoginResu
 
 
 async def _resolve_login_once(
-    db: AsyncSession, identity: GoogleIdentity, email: str
+    db: AsyncSession, identity: GoogleIdentity, email: str, destination: str | None, presented_session: UUID | None,
 ) -> LoginResult:
     """Un intento completo en una sola transacción (se revierte si choca)."""
 
@@ -210,9 +215,14 @@ async def _resolve_login_once(
             )
 
         await set_rls_context(db, None, user_id)
+        valid, challenge_token = await start_google_login(db, identity.subject, destination, presented_session)
+        if not valid:
+            raise LoginRejected(LoginOutcome.INCONSISTENT)
         await record_google_proof(
             db, subject=identity.subject, email=email, email_verified=identity.email_verified,
         )
+        if challenge_token is not None:
+            return LoginResult(outcome, user_id, None, None, challenge_token)
         organizations = (
             await db.execute(text("SELECT id, name FROM list_user_organizations()"))
         ).mappings().all()

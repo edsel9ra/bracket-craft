@@ -168,7 +168,7 @@ docker compose up --build
 
 ### Datos demo (solo desarrollo)
 
-El seed también crea `demo.approver@bracketcraft.dev` (administrador de la misma organización, contraseña ficticia `Demo1234!`) para la separación entre solicitante y aprobador de 033. No crear cuentas ni saltar RLS desde E2E.
+El seed también crea `demo.approver@bracketcraft.dev` (administrador de la misma organización, contraseña ficticia `Demo1234!`) para la separación entre solicitante y aprobador de 033. El E2E puede registrar un titular aislado mediante la API normal cuando el caso prueba precisamente su enrolamiento; no inyectar roles, factores ni saltar RLS para autenticar la demo.
 
 ```sh
 docker compose exec api python -m scripts.seed_demo
@@ -179,6 +179,10 @@ Es idempotente e imprime el `tournament_id`. Credenciales demo:
 - Email: `demo.owner@bracketcraft.dev`
 - Contraseña: `Demo1234!`
 - Organización: `Demo Federation` (`demo-federation`)
+
+La 054 activa TOTP para ambas cuentas mediante la configuración normal. El secreto Base32 de prueba es `IJZGCY3LMV2EG4TBMZ2EIZLWKRHVIUBB` (SHA-1, seis dígitos y 30 s); no es `TOTP_SECRET_KEY`, que debe estar configurada para ejecutar el seed. El seed y los códigos de ese secreto se rechazan fuera de `development`, `dev` y `local`. Reejecutar el seed conserva el factor existente; si difiere, avisa de que el E2E determinista requiere una base demo limpia. No resetear un factor existente. `workspaceSession.ts` completa `/auth/totp` y `totpCodes.ts` espera y reserva el siguiente intervalo por cuenta en `.auth/`; así el seed, el setup y otros logins no repiten un intervalo. Mantén trazas, capturas y vídeo de Playwright desactivados en esos flujos. Ver [despliegue 054](docs/despliegue-segundo-factor.md).
+
+El arnés realtime eleva a 1000 por 60 s las cuotas de login y TOTP solo en desarrollo. Fuera de desarrollo, `AUTH_TOTP_RATE_LIMIT` no puede superar 5 por IP y cuenta cada 60 s; el arnés no cambia el anti-replay ni la exigencia por rol.
 
 ### Verificación rectificativa completa (033, criterios 1–9)
 
@@ -409,9 +413,11 @@ La validación de producción exige **Docker Compose 2.24.4 o superior**, porque
 docker compose version --short
 python3 infra/scripts/assert_production_compose.py --compose-version "$(docker compose version --short)"
 
+export TOTP_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export POSTGRES_PASSWORD=dummy BRACKET_DB_PASSWORD=dummy PLATFORM_ADMIN_EMAIL=dummy@example.test \
   JWT_SECRET=dummy-jwt-secret-with-at-least-32-characters \
   PLAYER_DATA_KEY=dummy-player-key-with-at-least-32-characters \
+  WEBHOOK_SECRET_KEY=dummy-webhook-key-with-at-least-32-characters \
   DATABASE_URL=postgresql+asyncpg://dummy:dummy@db:5432/dummy \
   CORS_ALLOWED_ORIGINS=http://localhost:3000 \
   STORAGE_PROVIDER=s3 STORAGE_BUCKET=dummy STORAGE_PUBLIC_BASE_URL=http://localhost:9000/dummy \
@@ -419,7 +425,7 @@ export POSTGRES_PASSWORD=dummy BRACKET_DB_PASSWORD=dummy PLATFORM_ADMIN_EMAIL=du
   NUXT_PUBLIC_API_BASE=http://localhost:8000/api/v1 \
   NUXT_PUBLIC_SOCKET_BASE=http://localhost:8000 \
   NUXT_API_INTERNAL_BASE=http://api:8000/api/v1 \
-  PROXY_NETWORK=edge
+  PROXY_NETWORK=edge FORWARDED_ALLOW_IPS=192.0.2.10
 
 docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
 docker compose -f docker-compose.yml -f docker-compose.production.yml config --format json \
@@ -510,7 +516,7 @@ MIGRATION_TARGET=031 $COMPOSE run --rm db-migrate
 - **Dependencias de prueba:** `backend/requirements-dev.txt` se instala solo en local y CI (`python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt`); la imagen de producción instala únicamente `backend/requirements.txt` y `pip-audit` audita ambos archivos.
 - **Web no-root solo en producción:** la etapa de ejecución de `frontend/Dockerfile` declara `USER node` y el overlay de producción fija `web.user: "node"`. `docker-compose.yml` fija `web.user: "0:0"` como excepción de desarrollo, porque el servidor escribe caché en el árbol montado `./frontend` y el propietario del montaje difiere entre Linux y Windows/WSL; producción no hereda esa excepción. Condición de retiro: cuando el flujo de desarrollo deje de necesitar escritura en el montaje. El arranque no-root se validó localmente con Docker (uid 1000, `.output` no escribible, HTTP 200) y la salvaguarda automatizada en CI es `infra/scripts/assert_production_compose.py` (perfil de producción), porque la CI no construye la imagen.
 - **Redes de producción:** todos los servicios viven en la red interna `internal`; solo `web`, `api` y `storage` se unen además a la red externa del proxy (`edge` por defecto, configurable con `PROXY_NETWORK`), porque el navegador llama directamente a la API, a Socket.IO y al bucket público de fotos (enrutamiento en README → «Despliegue de producción»). El operador debe crear esa red antes de desplegar (`docker network create "$PROXY_NETWORK"`); el compose no la crea. Requiere Docker Compose **2.24.4 o superior** (`!reset`/`!override`).
-- **Secretos a cambiar fuera de desarrollo:** `JWT_SECRET`, `PLAYER_DATA_KEY`, `WEBHOOK_SECRET_KEY` (distinta de `PLAYER_DATA_KEY`), credenciales de base de datos y almacenamiento; además activar `AUTH_COOKIE_SECURE`. Inyéctalos con secretos externos. `INVITATION_TOKEN_KEY` es obsoleta y opcional desde 033: solo se almacena el hash del token; si se proporciona explícitamente el valor de desarrollo fuera de desarrollo, se rechaza.
+- **Secretos a cambiar fuera de desarrollo:** `JWT_SECRET`, `PLAYER_DATA_KEY`, `WEBHOOK_SECRET_KEY` (distinta de `PLAYER_DATA_KEY`), `TOTP_SECRET_KEY` (solo API, al menos 32 caracteres y distinta de las demás claves), credenciales de base de datos y almacenamiento; además activar `AUTH_COOKIE_SECURE`. Inyéctalos con secretos externos. `INVITATION_TOKEN_KEY` es obsoleta y opcional desde 033: solo se almacena el hash del token; si se proporciona explícitamente el valor de desarrollo fuera de desarrollo, se rechaza.
 - **Pool por proceso:** cada worker de la API y el worker del outbox tienen su propio engine y pool (hasta 20 conexiones). Con `API_WORKERS=2` y un worker son 2 × 20 + 20 = 60 conexiones teóricas frente a las 100 por defecto de PostgreSQL; subir workers o bajar `max_connections` exige revisar el agregado. Las constantes efectivas (15 s / 30 s, 10 + 10, espera 10 s) las registra la API al arrancar.
 - **Primer admin de plataforma:** tras registrar la cuenta, indica `PLATFORM_ADMIN_EMAIL` en `.env`.
 
@@ -613,7 +619,7 @@ La CI (`ci.yml`) tiene **cinco** jobs independientes; reproduce localmente el qu
 - **`frontend` (Frontend checks):** `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run typecheck` y `pnpm run build` desde `frontend/`.
 - **`infrastructure` (Infrastructure checks):** `python3 infra/scripts/verify_version_sources.py --exclude-constitution`, `sh -n infra/postgres/migrate.sh`, versión de Compose ≥2.24.4, `docker compose config -q` para desarrollo y para el merge dev+prod con variables dummy, y las aserciones de `infra/scripts/assert_production_compose.py` sobre el JSON renderizado.
 - **`security` (Dependency and filesystem scan):** `pip-audit -r backend/requirements.txt -r backend/requirements-dev.txt`, la auditoría del frontend desde la raíz con `infra/scripts/audit_frontend.py` (bloque de Verificación) y el escaneo Trivy descrito en Comandos.
-- **`e2e` (Realtime retry end-to-end):** el **quinto** job, con `timeout-minutes: 25`, se ejecuta en **cada `pull_request`** y **solo** en `push` a `main` (un `push` a otra rama no lo ejecuta y no se declara verde). Instala pnpm 12.12.1 y Node 24 con caché por `frontend/pnpm-lock.yaml`, ejecuta `pnpm run typecheck:e2e`, `cp .env.example .env`, `docker compose up -d --build --wait --wait-timeout 300`, el seed demo y `pnpm run e2e:test` **dentro del contenedor oficial `mcr.microsoft.com/playwright:v1.65.0-noble`** (que ya trae Chromium y sus dependencias de sistema, con `--network host` para alcanzar `web`/`api` publicados y el repositorio montado), de modo que el job **no** instala navegadores ni paquetes del sistema en el runner (sin `apt`, sin `playwright install --with-deps` y sin caché de `~/.cache/ms-playwright`); el veredicto sigue siendo **0/1/2/3** sin reintentos (`retries: 0`); en `if: always()` vuelca `docker compose logs` saneado y publica `frontend/e2e-report` como artefacto `e2e-realtime-<run_id>` (retención 7 días) y baja la pila con `docker compose down -v`. Presupuesto: corrida ≤15 min y vista ≤4 min, con el arranque informado aparte. `typecheck:e2e` es imprescindible porque el `typecheck` de `frontend` no cubre `e2e/`.
+- **`e2e` (Realtime retry end-to-end):** el **quinto** job, con `timeout-minutes: 25`, se ejecuta en **cada `pull_request`** y **solo** en `push` a `main` (un `push` a otra rama no lo ejecuta y no se declara verde). Instala pnpm 12.12.1 y Node 24 con caché por `frontend/pnpm-lock.yaml`, ejecuta `pnpm run typecheck:e2e`, `cp .env.example .env`, `docker compose up -d --build --wait --wait-timeout 300`, el seed demo y `pnpm run e2e:test` **dentro del contenedor oficial `mcr.microsoft.com/playwright:v1.65.0-noble`** (que ya trae Chromium y sus dependencias de sistema, con `--network host` para alcanzar `web`/`api` publicados y el repositorio montado), de modo que el job **no** instala navegadores ni paquetes del sistema en el runner (sin `apt`, sin `playwright install --with-deps` y sin caché de `~/.cache/ms-playwright`); el veredicto sigue siendo **0/1/2/3** sin reintentos (`retries: 0`); en `if: always()` vuelca `docker compose logs` saneado y publica `frontend/e2e-report` como artefacto `e2e-realtime-<run_id>` (retención 7 días) y baja la pila con `docker compose down -v`. Presupuesto: corrida ≤15 min y vista ≤6 min, con el arranque informado aparte. `typecheck:e2e` es imprescindible porque el `typecheck` de `frontend` no cubre `e2e/`.
 - **Acceso con Google (manual, T30):** el job `e2e` **no** cubre Google. La comprobación con un cliente OAuth real —alta, reentrada sin duplicados, `ACCOUNT_EXISTS_PASSWORD` + vinculación, cancelación/estado inválido y retorno a una invitación— está **declarada no ejecutada** porque este entorno **no tiene un cliente OAuth real configurado**; no se registran fecha ni resultados. Cuando se ejecute, su resultado (fecha, entorno y códigos, sin correos ni identificadores) se registra en `README.md`.
 
 - **Pruebas de integración de invitaciones (opt-in):** requieren PostgreSQL en ejecución con la cuenta y organización demo. Cubren crear, reenviar, revocar, aceptar y reabrir: reabrir una revocada (**200**, misma fila y enlace anterior sin resolver), sus 409 `INVITATION_NOT_REVOKED`/`INVITATION_OTHER_PENDING`, reenviar una revocada **409** `INVITATION_REVOKED_RESEND` (C-1), la materialización previa de otra pendiente vencida (C-2), la entrada `REOPEN_INVITATION`, la **atomicidad de C-2** con un fallo inducido después de materializar (500 sin enlace, ambas escrituras revertidas, sin auditoría ni correo) y el **403 del miembro sin rol** contra el endpoint auténtico (la dependencia de contexto se ejecuta de verdad; solo se sustituyen sesión e identidad). Los mensajes de fallo usan `describe_response`/`describe_status` de `backend/tests/assertion_messages.py` y nunca vuelcan el cuerpo. Los unitarios que no necesitan base —`test_assertion_messages.py` (barrido `ast` de los mensajes) y `test_outbox_probe.py` (funciones puras y aserciones de fuente)— corren en `pytest -q`.

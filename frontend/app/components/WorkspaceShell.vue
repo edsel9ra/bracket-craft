@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import OrganizationSelect from '~/components/OrganizationSelect.vue';
 import ThemeSwitcher from '~/components/ThemeSwitcher.vue';
-import { isForbidden, isNotFound, isUnauthorized } from '~/utils/api';
-import { safeInternalRedirect } from '~/utils/navigation';
+import { isForbidden, isUnauthorized } from '~/utils/api';
 import {
   matchIdFromPath,
   tournamentSectionForPath,
@@ -32,12 +32,11 @@ const route = useRoute();
 const auth = useAuthStore();
 const tournamentsStore = useTournamentsStore();
 const { request } = useApi();
-const { t, errorMessage } = useI18n();
+const { t } = useI18n();
+const { switchingOrganization, organizationError, switchOrganization } = useOrganizationSwitch();
 
 const mobileMenuOpen = ref(false);
 const accountMenuOpen = ref(false);
-const switchingOrganization = ref(false);
-const organizationError = ref<string | null>(null);
 const platformAccess = useState<'unknown' | 'allowed' | 'denied'>('workspace-platform-access', () => 'unknown');
 
 const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
@@ -117,39 +116,6 @@ async function resolvePlatformAccess() {
   }
 }
 
-async function switchOrganization(event: Event) {
-  const nextOrganizationId = (event.target as HTMLSelectElement).value;
-  const previousOrganizationId = auth.organizationId;
-  if (!nextOrganizationId || nextOrganizationId === previousOrganizationId) return;
-
-  switchingOrganization.value = true;
-  organizationError.value = null;
-  tournamentsStore.clear();
-  auth.organizationId = nextOrganizationId;
-
-  try {
-    await auth.verifyWorkspace();
-    if (route.path === '/workspace') {
-      await tournamentsStore.load();
-    } else {
-      await navigateTo('/workspace');
-    }
-  } catch (cause) {
-    if (isUnauthorized(cause) || isNotFound(cause)) {
-      await auth.logout();
-      await navigateTo({ path: '/login', query: { redirect: safeInternalRedirect(route.fullPath, '/workspace') } });
-      return;
-    }
-
-    auth.organizationId = previousOrganizationId;
-    await auth.verifyWorkspace().catch(() => undefined);
-    organizationError.value = errorMessage(cause, t('shell.organizationSwitchError'));
-    if (route.path === '/workspace') await tournamentsStore.load().catch(() => undefined);
-  } finally {
-    switchingOrganization.value = false;
-  }
-}
-
 async function logout() {
   await auth.logout();
   await navigateTo('/');
@@ -200,18 +166,12 @@ onMounted(() => {
         <div class="workspace-desktop-controls">
           <div class="workspace-organization">
             <span class="workspace-control-label">{{ t('shell.organization') }}</span>
-            <select
+            <OrganizationSelect
               v-if="auth.organizations.length > 1"
               class="workspace-organization-select"
-              :value="auth.organizationId || ''"
               :disabled="switchingOrganization"
-              :aria-label="t('workspace.activeOrganization')"
               @change="switchOrganization"
-            >
-              <option v-for="organization in auth.organizations" :key="organization.id" :value="organization.id">
-                {{ organization.name }}
-              </option>
-            </select>
+            />
             <span v-else class="workspace-organization-name">{{ organizationName }}</span>
           </div>
           <LanguageSwitcher id="workspace-language-desktop" :inline="true" />
@@ -231,6 +191,7 @@ onMounted(() => {
               <NuxtLink to="/account/google" role="menuitem" @click="accountMenuOpen = false">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
+              <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
               <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
             </div>
           </div>
@@ -264,17 +225,11 @@ onMounted(() => {
           <div class="workspace-mobile-controls">
             <label class="workspace-mobile-organization">
               <span>{{ t('shell.organization') }}</span>
-              <select
+              <OrganizationSelect
                 v-if="auth.organizations.length > 1"
-                :value="auth.organizationId || ''"
                 :disabled="switchingOrganization"
-                :aria-label="t('workspace.activeOrganization')"
                 @change="switchOrganization"
-              >
-                <option v-for="organization in auth.organizations" :key="organization.id" :value="organization.id">
-                  {{ organization.name }}
-                </option>
-              </select>
+              />
               <strong v-else>{{ organizationName }}</strong>
             </label>
             <div class="workspace-mobile-preferences">
@@ -286,6 +241,7 @@ onMounted(() => {
               <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
+              <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
               <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
             </div>
             <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>

@@ -99,6 +99,7 @@ async def test_members_read_impacts_but_only_approvers_close(flow):
     assert (await flow.client.get("/api/v1/competitive-impacts?status=closed")).json()["total"] == 1
 
 
+@pytest.mark.parametrize("flow", [{"schema": 72}], indirect=True)
 async def test_only_owner_can_read_platform_authorizations_with_uniform_404(platform_flow):
     f = platform_flow
     request, authorization = await authorized(f)

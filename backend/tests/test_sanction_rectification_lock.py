@@ -8,6 +8,7 @@ from test_rectification_platform import platform_flow as platform_flow
 from test_rectification_flow import flow as flow
 
 
+@pytest.mark.parametrize("flow", [{"schema": 72}], indirect=True)
 @pytest.mark.parametrize("platform", [False, True])
 @pytest.mark.parametrize("operation", ["preview", "decision"])
 async def test_rectification_lock_preserves_minimum_permissions(platform_flow, platform, operation):

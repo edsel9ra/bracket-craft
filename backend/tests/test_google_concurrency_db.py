@@ -60,7 +60,7 @@ async def google_engine(database_admin_url):
     engine = None
     try:
         await apply_init(admin)
-        await apply_migrations(admin, first=1, last=71)
+        await apply_migrations(admin, first=1, last=72)
         await admin.execute(
             f"""
             CREATE ROLE "{role_name}" LOGIN PASSWORD '{role_password}'
@@ -296,7 +296,7 @@ async def test_a_second_conflict_fails_closed_after_exactly_two_attempts(
 
     calls = 0
 
-    async def conflicting_attempt(db, identity_value, email):
+    async def conflicting_attempt(db, identity_value, email, destination, presented_session):
         nonlocal calls
         calls += 1
         raise IntegrityError(

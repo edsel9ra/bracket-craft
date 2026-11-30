@@ -41,12 +41,15 @@ from app.core.realtime_delivery import PrivateDelivery
 from app.core.realtime_registry import SocketRegistry
 from app.core.security import decode_access_token_claims
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.core.totp import TotpRequired
 from app.modules.crests.errors import CrestError
 from app.modules.crests.router import router as crests_router
 from app.modules.email_verification.router import router as email_verification_router
 from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
+from app.modules.totp.router import router as totp_router
+from app.modules.totp.service import TotpInvalid
 from app.modules.invitations.errors import InvitationConflict, conflict_body
 from app.modules.invitations.router import router as invitations_router
 from app.modules.matches.errors import (
@@ -193,16 +196,12 @@ async def connect(sid, environ, auth):
                           AND s.id = :session_id
                           AND s.revoked_at IS NULL
                           AND s.expires_at > CURRENT_TIMESTAMP
+                          AND fn_verify_user_org_membership(:organization_id)
+                          AND NOT account_org_totp_blocked(:organization_id)
                     """),
-                    {"user_id": str(user_id), "session_id": str(session_id)},
+                    {"user_id": str(user_id), "session_id": str(session_id), "organization_id": str(organization_id)},
                 )
                 if session.scalar_one_or_none() is None:
-                    return False
-                membership = await db.execute(
-                    text("SELECT fn_verify_user_org_membership(:organization_id)"),
-                    {"organization_id": str(organization_id)},
-                )
-                if not membership.scalar_one():
                     return False
                 role_fingerprint = await _load_role_fingerprint(db, organization_id, user_id)
                 if role_fingerprint is None:
@@ -701,6 +700,7 @@ async def _revalidate_socket_sessions():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     del app
+    settings.validate_totp_api_key()
     log_database_configuration()
     if settings.app_env.lower().strip() not in {"development", "dev", "local"}:
         await validate_application_role()
@@ -895,6 +895,8 @@ api.add_exception_handler(FormationNotSupportedForFormat, _coded_exception_handl
 api.add_exception_handler(PublishedFormationMustBeUnpublished, _coded_exception_handler)
 api.add_exception_handler(RosterSizeOutOfRange, _coded_exception_handler)
 api.add_exception_handler(OrganizationSlugTaken, _coded_exception_handler)
+api.add_exception_handler(TotpInvalid, _coded_exception_handler)
+api.add_exception_handler(TotpRequired, _coded_exception_handler)
 api.add_exception_handler(CrestError, _coded_exception_handler)
 api.add_exception_handler(RectificationConflict, _coded_exception_handler)
 api.add_exception_handler(RectificationSelfApproval, _coded_exception_handler)
@@ -1019,6 +1021,14 @@ async def csrf_and_request_size_middleware(request: Request, call_next):
     return response
 
 
+@api.middleware("http")
+async def totp_no_store(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/v1/auth/totp/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 api.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -1084,6 +1094,7 @@ async def readiness() -> dict[str, object]:
 api.include_router(identity_router, prefix="/api/v1")
 api.include_router(password_router, prefix="/api/v1")
 api.include_router(email_verification_router, prefix="/api/v1")
+api.include_router(totp_router, prefix="/api/v1")
 api.include_router(invitations_router, prefix="/api/v1")
 api.include_router(organizations_router, prefix="/api/v1")
 api.include_router(platform_router, prefix="/api/v1")

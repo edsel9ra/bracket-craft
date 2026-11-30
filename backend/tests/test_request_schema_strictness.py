@@ -2,12 +2,12 @@
 
 Barrido de comportamiento **puro** (sin base de datos, sin red, sin reloj; plan
 §4 y §7): recorre ``app.main.api``, deriva las operaciones con cuerpo JSON y las
-compara con el inventario literal de **55** operaciones (**49** modelos de
-primer nivel, con **19** anidados), excluyendo las **3** operaciones multipart.
+compara con el inventario literal de **62** operaciones (**54** modelos de
+primer nivel, con **23** anidados), excluyendo las **3** operaciones multipart.
 
 T4 convierte el barrido en la garantía completa: ``STRICT_MODELS`` deja de ser
 una lista escrita a mano y pasa a ser el **conjunto derivado** de los modelos
-alcanzables desde el barrido, recursivamente (**68**), y ese mismo conjunto es
+alcanzables desde el barrido, recursivamente (**77**), y ese mismo conjunto es
 el que se prueba —biyección con el inventario literal en ambos sentidos,
 bandera ``extra="forbid"`` y rechazo ``extra_forbidden`` con el valor
 conservado solo dentro del error de Pydantic—. Tres salvaguardas fallan con
@@ -44,6 +44,17 @@ from app.core.security import get_current_user_id, get_session_id
 from app.core.tenancy import AuthContext, get_auth_context
 from app.main import api
 from app.modules.email_verification.schemas import EmailVerificationConfirmation
+from app.modules.totp.schemas import (
+    ChallengeVerification,
+    LostDeviceRequest,
+    ManageFactorRequest,
+    GoogleReauthProof,
+    PasswordProof,
+    RecoveryProof,
+    SetupConfirmation,
+    SetupRequest,
+    TotpProof,
+)
 from app.modules.identity.schemas import (
     ChangePasswordRequest,
     ForgotPasswordRequest,
@@ -130,6 +141,13 @@ EXPECTED_OPERATIONS: list[tuple[str, str, str]] = [
     ("POST", "/api/v1/auth/password/change", "identity.schemas.ChangePasswordRequest"),
     ("POST", "/api/v1/auth/google/start", "identity.schemas.GoogleStartRequest"),
     ("POST", "/api/v1/auth/email-verification/confirm", "email_verification.schemas.EmailVerificationConfirmation"),
+    ("POST", "/api/v1/auth/totp/setup", "totp.schemas.SetupRequest"),
+    ("POST", "/api/v1/auth/totp/setup/confirm", "totp.schemas.SetupConfirmation"),
+    ("POST", "/api/v1/auth/totp/challenge/verify", "totp.schemas.ChallengeVerification"),
+    ("POST", "/api/v1/auth/totp/challenge/replacement", "totp.schemas.LostDeviceRequest"),
+    ("POST", "/api/v1/auth/totp/disable", "totp.schemas.ManageFactorRequest"),
+    ("POST", "/api/v1/auth/totp/recovery-codes/regenerate", "totp.schemas.ManageFactorRequest"),
+    ("POST", "/api/v1/auth/totp/replacement", "totp.schemas.ManageFactorRequest"),
     (
         "POST",
         "/api/v1/organizations/invitations",
@@ -293,7 +311,7 @@ MULTIPART_OPERATIONS: list[tuple[str, str]] = [
     ("POST", "/api/v1/tournaments/{tournament_id}/teams/{team_id}/crest"),
 ]
 
-# Los ocho modelos que solo aparecen dentro de otro cuerpo.
+# Modelos que solo aparecen dentro de otro cuerpo.
 EXPECTED_NESTED_MODELS: set[str] = {
     "matches.live_schemas.LiveAddEventCommand",
     "matches.live_schemas.LiveCorrectClockCommand",
@@ -314,10 +332,14 @@ EXPECTED_NESTED_MODELS: set[str] = {
     "tournaments.schemas.BulkTournamentTeamItem",
     "sanction_appeals.schemas.PrejudiceRequest",
     "stage_advancement.schemas.SlotOriginIn",
+    "totp.schemas.PasswordProof",
+    "totp.schemas.GoogleReauthProof",
+    "totp.schemas.RecoveryProof",
+    "totp.schemas.TotpProof",
 }
 
-# Ancla literal de las 68 referencias alcanzables desde el inventario: las 49
-# de primer nivel (las de EXPECTED_OPERATIONS) más las 19 anidadas. Contra este
+# Ancla literal de las 77 referencias alcanzables desde el inventario: las 54
+# de primer nivel (las de EXPECTED_OPERATIONS) más las 23 anidadas. Contra este
 # conjunto se contrasta, en ambos sentidos, el conjunto **derivado** del barrido
 # (T4): la lista de modelos que se prueba no se escribe a mano.
 EXPECTED_MODEL_REFS: set[str] = (
@@ -366,6 +388,18 @@ MINIMAL_BODIES: dict[type[BaseModel], dict[str, Any]] = {
     ForgotPasswordRequest: {"email": "nadia@example.com"},
     ResetPasswordRequest: {"token": "t" * 43, "new_password": "secret-pass-2"},
     EmailVerificationConfirmation: {"token": "t" * 43},
+    PasswordProof: {"type": "password", "password": "fixture password"},
+    GoogleReauthProof: {"type": "google"},
+    SetupRequest: {"first": {"type": "password", "password": "fixture password"}},
+    SetupConfirmation: {"code": "123456"},
+    TotpProof: {"type": "totp", "code": "123456"},
+    RecoveryProof: {"type": "recovery", "code": "fixture"},
+    ChallengeVerification: {"proof": {"type": "totp", "code": "123456"}},
+    LostDeviceRequest: {"recovery_code": "example"},
+    ManageFactorRequest: {
+        "first": {"type": "password", "password": "example"},
+        "proof": {"type": "totp", "code": "123456"},
+    },
     ChangePasswordRequest: {"current_password": "secret-pass", "new_password": "secret-pass-2"},
     SlotOriginIn: {
         "kind": "group_position",
@@ -728,9 +762,9 @@ STRICT_MODELS, TOP_LEVEL_MODELS = derive_strict_models()
 # ---------------------------------------------------------------------------
 
 
-def test_inventory_has_55_literal_operations():
-    assert len(EXPECTED_OPERATIONS) == 55
-    assert len(set(EXPECTED_OPERATIONS)) == 55
+def test_inventory_has_62_literal_operations():
+    assert len(EXPECTED_OPERATIONS) == 62
+    assert len(set(EXPECTED_OPERATIONS)) == 62
 
 
 def test_json_operations_match_the_literal_inventory():
@@ -744,23 +778,23 @@ def test_json_operations_match_the_literal_inventory():
     extra = sorted((actual - expected).elements())
     assert not missing and not extra, (
         "El barrido de app.main.api no coincide con el inventario literal de "
-        f"55 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
+        f"62 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 55
+    assert len(derived) == 62
 
 
-def test_inventory_declares_49_top_level_models():
+def test_inventory_declares_54_top_level_models():
     refs = {model for _, _, model in EXPECTED_OPERATIONS}
-    assert len(refs) == 49
+    assert len(refs) == 54
 
 
-def test_app_yields_49_top_level_and_19_nested_models():
+def test_app_yields_54_top_level_and_23_nested_models():
     operations = collect_json_body_operations(api)
     top_level = {model for _, _, model in operations}
     nested = collect_nested_models(top_level)
-    assert len(top_level) == 49, sorted(model_ref(m) for m in top_level)
-    assert len(nested) == 19, sorted(model_ref(m) for m in nested)
+    assert len(top_level) == 54, sorted(model_ref(m) for m in top_level)
+    assert len(nested) == 23, sorted(model_ref(m) for m in nested)
 
 
 def test_nested_models_match_the_literal_inventory():
@@ -820,11 +854,11 @@ def test_json_operation_without_pydantic_model_fails_with_explicit_message():
 # ---------------------------------------------------------------------------
 
 
-def test_strict_models_are_exactly_the_68_models_of_the_literal_inventory():
+def test_strict_models_are_exactly_the_77_models_of_the_literal_inventory():
     """T4: lo que se prueba es exactamente lo que sirve la app, y viceversa.
 
     El conjunto sale **del barrido** (no de una lista escrita a mano) y se
-    contrasta con las 68 referencias literales en ambos sentidos: un modelo o
+    contrasta con las 77 referencias literales en ambos sentidos: un modelo o
     una operación que aparezca sin entrada literal, o una entrada sin operación,
     falla aquí con mensaje explícito (RF-002, RF-005, RNF-001).
     """
@@ -834,11 +868,11 @@ def test_strict_models_are_exactly_the_68_models_of_the_literal_inventory():
     missing = sorted(EXPECTED_MODEL_REFS - derived_refs)
     extra = sorted(derived_refs - EXPECTED_MODEL_REFS)
     assert not missing and not extra, (
-        "El conjunto derivado del barrido no coincide con las 68 referencias "
+        "El conjunto derivado del barrido no coincide con las 77 referencias "
         f"del inventario literal. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 68, f"el barrido deriva {len(derived)} modelos, no 68"
+    assert len(derived) == 77, f"el barrido deriva {len(derived)} modelos, no 77"
     assert derived == STRICT_MODELS, (
         "STRICT_MODELS (el conjunto que se parametriza) no es el derivado del "
         "barrido actual: la lista parametrizada quedó desactualizada."
@@ -1231,6 +1265,7 @@ async def test_missing_session_401_precedes_body_in_roster(overrides):
     assert response.json() == {"detail": "Autenticación requerida"}
 
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     after_session = await asgi_request(
         "POST", _ROSTER_PATH, json=invalid_body(CreateRosterPlayerRequest)
     )
@@ -1249,6 +1284,7 @@ async def test_missing_organization_header_400_precedes_body_in_tournament_creat
     """
 
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     response = await asgi_request(
         "POST", _TOURNAMENT_CREATE_PATH, json=invalid_body(CreateTournamentRequest)
     )
@@ -1309,13 +1345,19 @@ class _MembershipResult:
     def scalar_one_or_none(self) -> Any:
         return self._value
 
+    def mappings(self):
+        return self
+
+    def one(self):
+        return self._value
+
 
 class _MembershipSession(_FakeSession):
     """Sesión determinista para ejercer la **dependencia real** de membresía.
 
     ``get_auth_context`` (tenancy.py:19-62) fija el contexto RLS, comprueba la
     pertenencia con ``fn_verify_user_org_membership`` (escalar verdadero) y
-    resuelve la fila de rol activo (``None`` = «miembro sin rol»). El sustituto
+    resuelve el rol activo y comprueba si el factor es obligatorio. El sustituto
     responde solo a esas consultas; cualquier otra devuelve un resultado sin
     filas, igual que ``_FakeSession``, y queda registrada.
     """
@@ -1333,6 +1375,8 @@ class _MembershipSession(_FakeSession):
             return _MembershipResult(True)
         if "organization_user_roles" in text_:
             return _MembershipResult(self.ROLE_ROW if self._has_active_role else None)
+        if "account_org_totp_blocked" in text_:
+            return _MembershipResult({"totp_blocked": False, "session_valid": True})
         return _FakeResult()
 
 
@@ -1350,6 +1394,7 @@ def install_membership_db(
 
     overrides[get_db] = fake_get_db
     overrides[get_current_user_id] = session_resolved_user
+    overrides[get_session_id] = session_resolved_user
     return sessions
 
 
@@ -1374,6 +1419,7 @@ async def test_real_membership_dependency_403_precedes_body_in_rules(overrides):
         "set_config",
         "fn_verify_user_org_membership",
         "organization_user_roles",
+        "account_org_totp_blocked",
     )
 
     sessions = install_membership_db(overrides, has_active_role=False)

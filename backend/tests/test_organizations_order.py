@@ -80,6 +80,9 @@ class FakeResult:
     def scalar_one_or_none(self):
         return self.rows[0]["id"] if self.rows else None
 
+    def scalar_one(self):
+        return next(iter(self.rows[0].values()))
+
 
 class OrganizationsDatabase:
     def __init__(self, rows: list[dict]):
@@ -107,6 +110,8 @@ class LoginDatabase:
         sql = str(statement)
         if "FROM users" in sql and "password_hash" in sql:
             return FakeResult([{"id": USER_ID, "password_hash": PASSWORD_HASH}])
+        if "start_local_totp_login" in sql:
+            return FakeResult([{"pending": False}])
         if "list_user_organizations" in sql:
             return FakeResult(self.organization_orders.pop(0))
         return FakeResult()

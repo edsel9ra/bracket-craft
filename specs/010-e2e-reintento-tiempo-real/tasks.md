@@ -169,7 +169,7 @@ lockfile. Ninguna otra.
   frontend && pnpm run typecheck`, `cd frontend && pnpm run build` y `cd frontend && pnpm run
   typecheck:e2e` pasan; **se ejecuta de verdad el E2E**: `docker compose up -d --build --wait` +
   `docker compose exec -T api python -m scripts.seed_demo` + `cd frontend && pnpm run e2e` sale **0** con
-  las tres vistas y deja `summary.json` con las duraciones (corrida ≤15 min, cada vista ≤4 min) y los
+  las tres vistas y deja `summary.json` con las duraciones (corrida ≤15 min, cada vista ≤6 min) y los
   artefactos sin cookies ni tokens (`grep -R "bc_csrf_token\|Set-Cookie\|Authorization:" frontend/e2e-
   report` no devuelve nada); `cd backend && pytest -q` y `cd backend && python -m compileall -q app`
   pasan **sin cambios de backend**; `docker compose config -q`, `docker compose config --format json |

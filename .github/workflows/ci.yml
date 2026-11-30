@@ -167,6 +167,7 @@ jobs:
           PROXY_NETWORK: edge
           FORWARDED_ALLOW_IPS: 192.0.2.10
         run: |
+          export TOTP_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
           docker compose -f docker-compose.yml -f docker-compose.production.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.production.yml config --format json \
             | python3 infra/scripts/assert_production_compose.py -

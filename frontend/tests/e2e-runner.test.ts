@@ -375,21 +375,24 @@ test('un spec que falla sin artefacto se declara infraestructura', () => {
 });
 
 test('superar el máximo por vista o el total es un fallo declarado (1)', () => {
-  const overView = buildRunSummary(
+  const workspaceAt = (durationMs: number) => buildRunSummary(
     runInput({
       artifacts: [
-        artifact('public', 'passed', { durationMs: 240_001 }),
-        artifact('workspace', 'passed'),
+        artifact('public', 'passed'),
+        artifact('workspace', 'passed', { durationMs }),
         artifact('operation', 'passed'),
       ],
       projects: [
         project('setup'),
-        project('public', 'passed', 240_001),
-        project('workspace'),
+        project('public'),
+        project('workspace', 'passed', durationMs),
         project('operation'),
       ],
     }),
   );
+  assert.equal(workspaceAt(240_900).exitCode, EXIT_CODES.green);
+  assert.equal(workspaceAt(360_000).exitCode, EXIT_CODES.green);
+  const overView = workspaceAt(360_001);
   assert.equal(overView.exitCode, EXIT_CODES.behavioral);
   assert.match(overView.cause ?? '', /view-time-exceeded/);
 

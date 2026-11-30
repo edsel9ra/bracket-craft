@@ -7,12 +7,12 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -27,6 +27,7 @@ from app.core.security import (
     decode_access_token_claims,
     get_current_user_id,
     get_optional_current_user_id,
+    get_session_id,
     hash_password,
     set_auth_cookie,
     verify_password,
@@ -79,6 +80,10 @@ from app.modules.identity.schemas import (
     TokenResponse,
 )
 from app.modules.organizations.ordering import ordered_organizations
+from app.modules.totp.cookies import set_challenge_cookie
+from app.modules.totp.policy import CHALLENGE_TTL_SECONDS
+from app.modules.totp.schemas import LoginPending
+from app.modules.totp.service import record_google_reauth, start_local_login
 
 
 router = APIRouter(prefix="/auth", tags=["identity"])
@@ -124,8 +129,20 @@ def _attempt_error_redirect(
 ) -> RedirectResponse:
     """Error posterior al consumo: la vinculación responde en su pantalla."""
 
-    path = "/account/google" if attempt.flow == "link" else "/login"
+    path = {"link": "/account/google", "totp_reauth": "/account/totp"}.get(attempt.flow, "/login")
+    if attempt.flow == "totp_reauth" and attempt.destination:
+        return _frontend_redirect(settings, path, error=code, redirect=attempt.destination)
     return _frontend_redirect(settings, path, error=code)
+
+
+def _presented_session(request: Request, settings) -> UUID | None:
+    raw_token = request.cookies.get(settings.auth_cookie_name)
+    if not raw_token:
+        return None
+    try:
+        return UUID(decode_access_token_claims(raw_token)["jti"])
+    except (HTTPException, KeyError, ValueError, TypeError):
+        return None
 
 
 async def _revoke_presented_session(db, request: Request, settings) -> None:
@@ -136,12 +153,8 @@ async def _revoke_presented_session(db, request: Request, settings) -> None:
     revocar y el resto de sesiones no se toca.
     """
 
-    raw_token = request.cookies.get(settings.auth_cookie_name)
-    if not raw_token:
-        return
-    try:
-        claims = decode_access_token_claims(raw_token)
-    except HTTPException:
+    session_id = _presented_session(request, settings)
+    if session_id is None:
         return
 
     async with db.begin():
@@ -151,7 +164,7 @@ async def _revoke_presented_session(db, request: Request, settings) -> None:
                 SET revoked_at = CURRENT_TIMESTAMP
                 WHERE id = :session_id AND revoked_at IS NULL
             """),
-            {"session_id": claims["jti"]},
+            {"session_id": str(session_id)},
         )
 
 
@@ -257,13 +270,13 @@ async def register(
     return TokenResponse(user_id=str(user_id), organization_id=str(organization_id))
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, responses={202: {"model": LoginPending}})
 async def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-) -> TokenResponse:
+) -> TokenResponse | Response:
     settings = get_settings()
     await enforce_rate_limit(
         request,
@@ -289,27 +302,22 @@ async def login(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
 
         await set_rls_context(db, None, user["id"])
-        organizations = await db.execute(
-            text("""
-                SELECT id, name
-                FROM list_user_organizations()
-            """),
-        )
-        ordered = ordered_organizations(organizations.mappings().all())
-        organization_id = ordered[0]["id"] if ordered else None
-        access_token = await create_user_session(db, user["id"])
-        # La FK de la sesión bloquea al usuario (KEY SHARE) hasta el commit, así
-        # que una recuperación o un cambio de contraseña posteriores verán y
-        # revocarán esta sesión. Si uno se confirmó durante la verificación
-        # Argon2, el hash ya no coincide y la sesión se descarta (spec 039, DA-2).
-        current = await db.execute(
-            text("SELECT password_hash FROM users WHERE id = :id AND is_active = TRUE"),
-            {"id": user["id"]},
-        )
-        current_row = current.mappings().one_or_none()
-        if current_row is None or current_row["password_hash"] != stored_hash:
+        valid, challenge = await start_local_login(db, stored_hash)
+        if not valid:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
+        if challenge is None:
+            organizations = await db.execute(text("SELECT id, name FROM list_user_organizations()"))
+            ordered = ordered_organizations(organizations.mappings().all())
+            organization_id = ordered[0]["id"] if ordered else None
+            access_token = await create_user_session(db, user["id"])
 
+    if challenge is not None:
+        result = JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED, content=LoginPending().model_dump(),
+            headers={"Cache-Control": "no-store"},
+        )
+        set_challenge_cookie(result, challenge)
+        return result
     set_auth_cookie(response, access_token)
     return TokenResponse(
         user_id=str(user["id"]),
@@ -393,7 +401,10 @@ async def google_start(
         user_id=str(user_id) if user_id is not None else None,
         expires_at=datetime.now(UTC) + timedelta(seconds=OAUTH_STATE_MAX_AGE_SECONDS),
     )
+    return await _begin_google_attempt(request, response, settings, state, attempt, OAUTH_STATE_MAX_AGE_SECONDS)
 
+
+async def _begin_google_attempt(request, response, settings, state, attempt, max_age) -> GoogleStartResponse:
     previous_state = request.cookies.get(OAUTH_STATE_COOKIE)
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     try:
@@ -411,7 +422,7 @@ async def google_start(
     response.set_cookie(
         key=OAUTH_STATE_COOKIE,
         value=state,
-        max_age=OAUTH_STATE_MAX_AGE_SECONDS,
+        max_age=max_age,
         httponly=True,
         secure=settings.cookie_secure,
         samesite="lax",
@@ -421,6 +432,23 @@ async def google_start(
     return GoogleStartResponse(
         authorization_url=authorization_url(settings, state=state)
     )
+
+
+@router.post("/totp/reauth/google/start", response_model=GoogleStartResponse)
+async def google_reauth_start(
+    request: Request, response: Response, user_id: UUID = Depends(get_current_user_id),
+    session_id: UUID = Depends(get_session_id), redirect: str | None = None,
+) -> GoogleStartResponse:
+    settings = get_settings()
+    await enforce_rate_limit(request, "google", settings.auth_login_rate_limit, 60, account_identifier=str(user_id))
+    if not settings.google_oauth_enabled:
+        raise GoogleAuthError(status.HTTP_503_SERVICE_UNAVAILABLE, GOOGLE_UNAVAILABLE)
+    attempt = GoogleAttempt(
+        flow="totp_reauth", destination=validate_return_destination(redirect),
+        user_id=str(user_id), session_id=str(session_id),
+        expires_at=datetime.now(UTC) + timedelta(seconds=CHALLENGE_TTL_SECONDS),
+    )
+    return await _begin_google_attempt(request, response, settings, new_state(), attempt, CHALLENGE_TTL_SECONDS)
 
 
 @router.get("/google/callback")
@@ -482,10 +510,8 @@ async def google_callback(
                     cancelled = await consume_attempt(redis, state)
                 except RedisError:
                     return _error_redirect(settings, GOOGLE_UNAVAILABLE)
-                if cancelled is not None and cancelled.flow == "link":
-                    return _frontend_redirect(
-                        settings, "/account/google", error=GOOGLE_CANCELLED
-                    )
+                if cancelled is not None:
+                    return _attempt_error_redirect(settings, cancelled, GOOGLE_CANCELLED)
             elif state:
                 await discard_attempt(redis, state)
             return _error_redirect(settings, GOOGLE_CANCELLED)
@@ -569,14 +595,42 @@ async def google_callback(
             settings, "/account/google", notice="GOOGLE_LINK_SUCCESS"
         )
 
+    presented_session = _presented_session(request, settings)
+    if attempt.flow == "totp_reauth":
+        try:
+            user_id, session_id = UUID(attempt.user_id), UUID(attempt.session_id)
+        except (AttributeError, TypeError, ValueError):
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        if presented_session is not None and (presented_session != session_id or session_user_id != user_id):
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        try:
+            verified = await record_google_reauth(db, user_id, session_id, identity.subject, attempt.state_hash)
+        except HTTPException:
+            return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
+        if not verified:
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        if attempt.destination:
+            return _frontend_redirect(settings, "/account/totp", redirect=attempt.destination)
+        return _frontend_redirect(settings, "/account/totp")
+
+    destination = validate_return_destination(attempt.destination)
     try:
-        result = await resolve_login(db, identity)
+        result = await resolve_login(db, identity, destination=destination, presented_session=presented_session)
     except LoginRejected as exc:
         return _attempt_error_redirect(settings, attempt, exc.code)
+    except SQLAlchemyError:
+        return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
+
+    if result.challenge_token is not None:
+        response = _frontend_redirect(settings, "/auth/totp")
+        set_challenge_cookie(response, result.challenge_token)
+        return response
+    if result.session_token is None:
+        return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
 
     await _revoke_presented_session(db, request, settings)
 
-    destination = validate_return_destination(attempt.destination) or (
+    destination = destination or (
         "/organization" if result.organization_id is None else "/workspace"
     )
     response = _frontend_redirect(settings, "/auth/callback", next=destination)

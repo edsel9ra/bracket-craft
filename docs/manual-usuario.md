@@ -11,6 +11,16 @@ Manual operativo alineado con el comportamiento real del producto. Complementa `
 - La administración global vive en `/admin` y es independiente; no edita resultados ni versiones publicadas.
 - La portada y el detalle de torneo son públicos: `/` y `/tournaments/{id}`. No requieren sesión.
 
+### Autenticación en dos pasos (spec 054)
+
+Desde **Cuenta → Autenticación en dos pasos** (`/account/totp`), vuelve a verificar tu contraseña o tu cuenta de Google vinculada. Escanea el QR o introduce la clave manual en una aplicación autenticadora. Confirma con un código de seis dígitos y guarda los diez códigos de recuperación en un lugar seguro: solo se muestran una vez.
+
+- Si eres propietario o administrador de una organización, o tienes un rol activo de administración o soporte de plataforma, tu rol exige un segundo factor. Puedes configurarlo sin acceder todavía al área protegida. Puedes reemplazarlo, pero no desactivarlo mientras el rol lo exija.
+- Si la pantalla de configuración te pide activar el segundo factor y perteneces a varias organizaciones, usa **Organización activa** para ir al Workspace de una donde tu rol no lo exige. Esto no desbloquea la organización que sí lo exige. Si la organización elegida también lo exige, al activarlo y volver a iniciar sesión entrarás al inicio del Workspace de esa organización, no a la página que intentabas abrir en la anterior.
+- Al iniciar sesión, después de la contraseña o de Google, introduce el código de tu aplicación o un código de recuperación sin usar. Si tu código TOTP ya se aceptó en el último intervalo, espera a que tu aplicación muestre uno nuevo.
+- Para reemplazar, regenerar códigos o desactivar, vuelve a verificar tu primera credencial y presenta un código de la aplicación o uno de recuperación. Regenerar invalida los códigos anteriores. Activar, reemplazar o desactivar cierra **todas** las sesiones; vuelve a entrar.
+- Si has perdido el dispositivo, completa el primer paso del login y selecciona **He perdido mi autenticador**. Un código de recuperación sin usar te da diez minutos para confirmar el reemplazo; el código se consume aunque canceles. Mientras no confirmes, el factor anterior se conserva. Sin un código de recuperación no hay reemplazo asistido.
+
 ### Verificación del correo (spec 053)
 
 Abre **Cuenta → Verificación del correo**. Si tienes sesión pero no organización, también tienes acceso desde la pantalla de entrada. La página indica si la dirección registrada está pendiente o verificada, pero no permite cambiarla.

@@ -47,29 +47,35 @@ async def purge_once(now: datetime) -> tuple[int, int]:
 
 
 async def purge_account_recovery_once(now: datetime) -> tuple[int, int]:
-    """Purge used/expired account links and finished email jobs (039 and 053).
-
-    Security events are kept: only the queue and the links are purged.
-    """
+    """Purge account links, finished email jobs and expired TOTP setup/attempts."""
 
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("La fecha de purga debe incluir zona horaria")
     cutoff = now - ACCOUNT_RECOVERY_RETENTION
     tokens_deleted = 0
     jobs_deleted = 0
+    totp_deleted = 0
     async with SessionFactory() as db:
         for _ in range(PURGE_MAX_BATCHES):
             async with db.begin():
                 result = await db.execute(
-                    text("SELECT * FROM public.purge_account_recovery_records(:cutoff, :batch_limit)"),
-                    {"cutoff": cutoff, "batch_limit": PURGE_BATCH_LIMIT},
+                    text("""
+                        SELECT r.tokens_deleted, r.jobs_deleted,
+                               public.purge_account_totp_pending(:now, :batch_limit)
+                        FROM public.purge_account_recovery_records(:cutoff, :batch_limit) r
+                    """),
+                    {"cutoff": cutoff, "now": now, "batch_limit": PURGE_BATCH_LIMIT},
                 )
                 counts = result.one()
             tokens_deleted += counts[0]
             jobs_deleted += counts[1]
-            if counts[0] < PURGE_BATCH_LIMIT and counts[1] < PURGE_BATCH_LIMIT:
+            totp_deleted += counts[2]
+            if max(counts) < PURGE_BATCH_LIMIT:
                 break
-    logger.info("Purga de recuperación completada: enlaces=%d, correos de cuenta=%d", tokens_deleted, jobs_deleted)
+    logger.info(
+        "Purga de recuperación completada: enlaces=%d, correos de cuenta=%d, pendientes TOTP=%d",
+        tokens_deleted, jobs_deleted, totp_deleted,
+    )
     return tokens_deleted, jobs_deleted
 
 

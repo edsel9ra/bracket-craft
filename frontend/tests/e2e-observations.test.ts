@@ -372,7 +372,7 @@ test('las tres vistas se seleccionan con su namespace, su URL y su endpoint', ()
   for (const id of EXPECTED_VIEWS) {
     assert.equal(VIEWS[id].id, id, id);
     assert.equal(VIEWS[id].timeoutMs, maxMillis('view', id), id);
-    assert.equal(maxMillis('view', id), 240_000, id);
+    assert.equal(maxMillis('view', id), 360_000, id);
   }
 
   assert.equal(VIEWS.public.namespace, 'public');

@@ -20,7 +20,7 @@ usa lista exec para preservar listas de proxies con coma y espacio; el validador
 rechaza `*` y cualquier red `/0`. Ver `docs/despliegue-proxy-tiempo-real.md`.
 
 
-- Manual de usuario: [`docs/manual-usuario.md`](docs/manual-usuario.md) (flujos operativos reales: torneos, reglas, equipos y plantillas, fases, calendario, actas, consulta pública).
+- Manual de usuario: [`docs/manual-usuario.md`](docs/manual-usuario.md) (flujos operativos reales: torneos, reglas, equipos y plantillas, fases, calendario, actas, consulta pública). Si se exige activar el segundo factor, el selector de la pantalla de configuración permite cambiar a una organización donde tu rol no lo exige.
 - Accesibilidad: [`docs/inspeccion-accesibilidad.md`](docs/inspeccion-accesibilidad.md) incluye la revisión en navegador del 2026-11-11, títulos y nombres accesibles, posiciones abreviadas localizadas (es/en) con nombre completo accesible, checklist neutro de actas cerradas y desplazamiento horizontal con pista breve en estadísticas/bracket y descripción accesible de teclado. El contraste mantiene casos pendientes de revisión manual.
 - Guía para agentes: [`AGENTS.md`](AGENTS.md).
 - Constitución: [`docs/constitution.md`](docs/constitution.md).
@@ -71,7 +71,7 @@ La comprobación se ejecuta sobre la configuración renderizada (comandos en «V
 
 ## Datos demo
 
-El seed de desarrollo crea una cuenta de prueba, una organización y una llave de eliminación directa de ocho equipos. Se ejecuta explícitamente después de levantar los servicios:
+El seed de desarrollo crea las cuentas de prueba, una organización y una llave de eliminación directa de ocho equipos. Se ejecuta explícitamente después de levantar los servicios con `TOTP_SECRET_KEY` de desarrollo (consulta `.env.example`):
 
 ```bash
 docker compose up --build -d
@@ -83,6 +83,10 @@ Credenciales de acceso:
 - Email: `demo.owner@bracketcraft.dev`
 - Contraseña: `Demo1234!`
 - Organización: `Demo Federation` (`demo-federation`)
+
+El owner y `demo.approver@bracketcraft.dev` (administrador, misma contraseña de prueba) necesitan TOTP. Usa el secreto Base32 público de desarrollo `IJZGCY3LMV2EG4TBMZ2EIZLWKRHVIUBB` en tu autenticador (SHA-1, 6 dígitos, 30 s). No es la clave de cifrado `TOTP_SECRET_KEY`. El seed es idempotente: solo configura un factor ausente mediante el flujo normal y nunca reemplaza un factor existente. Si uno difiere, lo conserva y avisa de que el E2E determinista requiere una base demo limpia. El seed y los TOTP de ese secreto se rechazan fuera de `development`, `dev` y `local`.
+
+El E2E resuelve `/auth/totp` con ese secreto y reserva el siguiente intervalo de 30 s por cuenta; no reutilices en el mismo intervalo un código aceptado al configurar o iniciar sesión. Consulta [el runbook de la 054](docs/despliegue-segundo-factor.md) para la pila y la reversión.
 
 El torneo demo queda en estado `live`, con doce jugadores por equipo, los cuatro cuartos finalizados, ambas semifinales con sus participantes y la final pendiente. Los cuatro cuartos tienen alineaciones tácticas públicas: `4-3-3` vs `4-4-2`, `3-5-2` vs `4-2-3-1`, `4-2-3-1` vs `4-3-3` y `4-4-2` vs `3-5-2`.
 
@@ -220,6 +224,7 @@ Requisitos y comportamiento:
 - **Compartir y SEO (043).** `NUXT_PUBLIC_SITE_URL` es el origen público del sitio para canonical, OpenGraph, sitemap y robots: Compose la deriva de `FRONTEND_BASE_URL`, que producción exige. Las tres rutas de imagen (`…/share-image`) y la lectura de un partido son lecturas públicas sin límite en la aplicación, como las demás: el proxy debe limitarlas por IP igual que el resto de `/api/v1/tournaments/public` (el ejemplo de la 051 solo cubre el catálogo; las imágenes necesitan su propia `location`), y puede cachear las imágenes, `/sitemap.xml` y `/robots.txt` hasta 10 minutos, porque no llevan cookies. No caches el 503 del sitemap.
 - **Solo artefactos construidos.** `api`, `worker` y `web` no montan código del host; ejecutan las imágenes construidas (`api` sin `--reload`, `web` con `node .output/server/index.mjs`). Se conservan `postgres_data`, `redis_data` y `storage_data` y los montajes de solo lectura de `./infra/postgres` en `db` y `db-migrate`.
 - **Secretos externos.** Los valores `:?` del overlay (contraseñas, claves, URLs y `SMTP_*`) deben inyectarse desde el entorno o un gestor de secretos.
+- **Segundo factor (054).** Aplica la 072 antes de habilitar el tráfico con API y frontend compatibles. Inyecta una `TOTP_SECRET_KEY` dedicada (mínimo 32 caracteres) solo en la API. `AUTH_TOTP_RATE_LIMIT` tiene un valor predeterminado y un máximo fuera de desarrollo de 5 intentos por IP y cuenta cada 60 s. No uses el seed en producción ni vuelvas a una API que ignore los factores enrolados. Consulta [despliegue y reversión](docs/despliegue-segundo-factor.md).
 
 La CI valida el merge real con variables dummy y las aserciones de `infra/scripts/assert_production_compose.py`; el comando exacto está en `AGENTS.md`.
 

@@ -20,7 +20,7 @@ from app.modules.identity.google_accounts import LinkRejected, LoginRejected, li
 from app.modules.identity.google_claims import GoogleIdentity
 from app.workers import account_email, retention
 from db_helpers import application_database_url
-from migration_helpers import connect, throwaway_database
+from migration_helpers import apply_migration, connect, throwaway_database
 from test_migration_056 import app
 from test_migration_062 import GOOGLE, INACTIVE, LOCAL, SEED_SQL, SESSION_A, digest, issue
 from test_migration_071 import INSERT_LINK
@@ -276,6 +276,7 @@ async def test_stale_attempt_cannot_reissue_or_finish_the_reclaimed_job(db_071):
 async def test_account_purge_removes_old_links_without_dropping_quota_or_touching_live_links(
     db_071, sessions, monkeypatch,
 ):
+    await apply_migration(db_071, 72)
     now = datetime.now(UTC)
     expired = now - timedelta(days=10)
     await db_071.execute(INSERT_LINK, LOCAL, digest("expired"), expired, expired + timedelta(hours=24))
@@ -363,6 +364,7 @@ async def test_confirmation_rejects_unusable_proofs_without_writing(db_071):
 
 
 async def test_google_signup_stores_the_current_proof_without_a_password(db_071, sessions):
+    await apply_migration(db_071, 72)
     person = GoogleIdentity("google-new", "New.Google@Example.test", True, "New Google")
     async with sessions() as session:
         result = await resolve_login(session, person)
@@ -376,6 +378,7 @@ async def test_google_signup_stores_the_current_proof_without_a_password(db_071,
 
 
 async def test_linked_google_login_requires_a_current_matching_proof_and_invalidates_pending_links(db_071, sessions):
+    await apply_migration(db_071, 72)
     await db_071.execute(
         "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'google', 'legacy-google')", GOOGLE,
     )

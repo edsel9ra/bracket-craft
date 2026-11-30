@@ -7,9 +7,11 @@ import pytest
 from app.modules.rectifications.platform import RectificationPlatformService
 from test_migration_031 import MATCH
 from test_rectification_flow import create, database_snapshot
+from test_rectification_flow import flow as flow
 from test_rectification_platform import authorized, decision
 from test_rectification_platform import platform_flow as platform_flow
-from test_rectification_flow import flow as flow
+
+pytestmark = pytest.mark.parametrize("flow", [{"schema": 72}], indirect=True)
 
 
 async def test_platform_preview_and_detail_have_current_version_and_rollback_everything(platform_flow):

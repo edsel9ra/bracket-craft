@@ -647,7 +647,7 @@ def configure_callback(monkeypatch) -> CallbackSpy:
             raise spy.parse_error
         return spy.identity
 
-    async def resolve(db, identity_value):
+    async def resolve(db, identity_value, *, destination, presented_session):
         spy.resolve_calls.append(identity_value)
         if spy.resolve_error is not None:
             raise spy.resolve_error

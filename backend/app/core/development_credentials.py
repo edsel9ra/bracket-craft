@@ -6,5 +6,9 @@ inicializado. Solo valen en desarrollo: ``Settings`` los rechaza cuando
 y Compose) los etiqueta como solo desarrollo.
 """
 
+from base64 import b32encode
+
+
 DEVELOPMENT_STORAGE_ACCESS_KEY = "minioadmin"
 DEVELOPMENT_STORAGE_SECRET_KEY = "minioadmin"
+DEVELOPMENT_TOTP_SEED = b32encode(b"BracketCraftDevTOTP!").decode("ascii")

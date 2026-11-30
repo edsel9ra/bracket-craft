@@ -100,7 +100,7 @@ export interface PlaywrightProjectOutcome {
 /* -------------------------------------------------------------------------- */
 
 export interface RunLimits {
-  /** Máximo declarado de una vista (4 min por defecto). */
+  /** Máximo declarado de una vista (6 min por defecto). */
   readonly viewMs: number;
   /** Máximo declarado de la corrida completa (15 min por defecto). */
   readonly runMs: number;

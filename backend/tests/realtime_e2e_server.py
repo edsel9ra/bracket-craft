@@ -100,6 +100,9 @@ async def create_tenant():
             await db.execute(text('''INSERT INTO organization_user_roles
                 (organization_id,organization_user_id,role_id) VALUES (:org,:member,:role)'''),
                 {'org': org, 'member': member, 'role': role})
+        await seed._ensure_demo_totp(db, owner, email, previous_step=True)
+        await seed._ensure_demo_totp(db, reader, reader_email, previous_step=True)
+        first_totp_step = int(datetime.now(timezone.utc).timestamp()) // 30
         async with db.begin():
             state = await seed._ensure_structure(db, owner, org, get_settings().player_data_key)
         match = seed.MATCH_SPECS[0]
@@ -111,7 +114,8 @@ async def create_tenant():
     fixture = {'organization_id': str(org), 'tournament_id': str(state.tournament_id),
                'match_id': str(state.matches[match.code]), 'open_match_id': str(state.matches[seed.MATCH_SPECS[1].code]),
                'owner_id': str(owner), 'reader_id': str(reader), 'member_id': str(member), 'role_id': str(role),
-               'owner_email': email, 'reader_email': reader_email, 'password': seed.DEMO_USER_PASSWORD}
+               'owner_email': email, 'reader_email': reader_email, 'password': seed.DEMO_USER_PASSWORD,
+               'first_totp_step': first_totp_step}
     tenants[str(org)] = fixture
     tenant_states[str(org)] = state
     return fixture
@@ -296,6 +300,7 @@ async def lifespan(app):
     main.sio.on('connect', connect_socket_after_barrier)
     main.SOCKET_REVALIDATION_SECONDS = 2
     main.settings.auth_login_rate_limit = 1000
+    main.settings.auth_totp_rate_limit = 1000
     async with original_lifespan(app):
         task = asyncio.create_task(control_loop())
         try:

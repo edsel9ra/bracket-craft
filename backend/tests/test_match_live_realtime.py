@@ -28,6 +28,7 @@ from test_match_live_db import (
 )
 from test_migration_031 import TOURNAMENT
 from test_migration_056 import SEGMENT_FIRST
+from test_realtime_delivery_db import CURRENT_RUNTIME
 from test_rectification_flow import flow as flow
 
 
@@ -453,7 +454,7 @@ async def test_public_dispatch_draft_never_broadcasts_to_organization_room(
     assert len(delivery.envelopes) == 2
 
 
-@pytest.mark.parametrize('flow', [{'schema': 59}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_multiprocess_delivery_two_apis_two_tenants(flow):
     """T56: sockets reales en dos API y dos tenants; solo los tres ids de wire."""
 
@@ -516,7 +517,7 @@ async def test_multiprocess_delivery_two_apis_two_tenants(flow):
 LIVE_WIRE = {'scope': 'organization', 'match_id': MATCH, 'tournament_id': TOURNAMENT}
 
 
-@pytest.mark.parametrize('flow', [{'schema': 59}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 @pytest.mark.parametrize('withdrawal', ['session', 'membership', 'roles', 'live_view'])
 async def test_multiprocess_recovery_cutoff_fail_closed_no_replay(flow, withdrawal):
     """T57: retirada confirmada en la barrera de evaluación; nada llega tras el corte."""
@@ -569,7 +570,7 @@ async def test_multiprocess_recovery_cutoff_fail_closed_no_replay(flow, withdraw
         assert outsider.payload(pending_event) is None
 
 
-@pytest.mark.parametrize('flow', [{'schema': 59}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_multiprocess_load_1000_sockets_257_principals(flow):
     """T77: carga reproducible con receptores reales — 257 principales
     (lote 256/1) con ~4 sockets cada uno (~1028) repartidos entre dos APIs,
@@ -677,7 +678,7 @@ async def test_multiprocess_load_1000_sockets_257_principals(flow):
             assert growth < 128 * 1024
 
 
-@pytest.mark.parametrize('flow', [{'schema': 59}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_multiprocess_restart_recovery_preserves_accepted_state(flow):
     """T76: suspensión repetida + revocación durante el fallo + reinicio real de
     la API; la reconexión al otro proceso conserva lo aceptado, sin replay del
@@ -864,7 +865,7 @@ async def test_privacy_public_and_technical_output_never_carry_draft_detail(
     assert snapshot.events and snapshot.events[0].client_event_id == private_event["client_event_id"]
 
 
-@pytest.mark.parametrize('flow', [{'schema': 59}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_multiprocess_recovery_sql_failure_suspends_and_resyncs(flow):
     """T57: fallo SQL suspende fail-closed; `recover` reanuda solo lo vigente."""
 

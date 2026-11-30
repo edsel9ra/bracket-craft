@@ -34,7 +34,7 @@ ATTEMPT_TTL_SECONDS = 600
 # ``secrets.token_urlsafe(48)`` produce 64 caracteres URL-safe sin relleno.
 STATE_BYTES = 48
 
-_FLOWS = frozenset({"login", "link"})
+_FLOWS = frozenset({"login", "link", "totp_reauth"})
 
 
 @dataclass(frozen=True)
@@ -48,11 +48,12 @@ class GoogleAttempt:
     registro con el estado).
     """
 
-    flow: Literal["login", "link"]
+    flow: Literal["login", "link", "totp_reauth"]
     destination: str | None
     user_id: str | None
     expires_at: datetime
     state_hash: str = field(default="", compare=False, repr=False)
+    session_id: str | None = None
 
 
 def new_state() -> str:
@@ -88,13 +89,16 @@ def attempt_is_valid(attempt: GoogleAttempt, *, now: datetime) -> bool:
 def _record(attempt: GoogleAttempt) -> dict[str, object]:
     """Forma serializada; ninguna clave contiene datos personales ni el estado crudo."""
 
-    return {
+    record = {
         "state_hash": attempt.state_hash,
         "flow": attempt.flow,
         "destination": attempt.destination,
         "user_id": None if attempt.user_id is None else str(attempt.user_id),
         "expires_at": attempt.expires_at.isoformat(),
     }
+    if attempt.session_id is not None:
+        record["session_id"] = attempt.session_id
+    return record
 
 
 def _attempt_from_record(payload: object) -> GoogleAttempt:
@@ -108,6 +112,7 @@ def _attempt_from_record(payload: object) -> GoogleAttempt:
     destination = payload["destination"]
     user_id = payload["user_id"]
     expires_at = payload["expires_at"]
+    session_id = payload.get("session_id")
 
     if not isinstance(state_hash, str) or not state_hash:
         raise ValueError("El registro del intento no tiene un hash de estado.")
@@ -119,6 +124,8 @@ def _attempt_from_record(payload: object) -> GoogleAttempt:
         raise ValueError("El registro del intento tiene un usuario inválido.")
     if not isinstance(expires_at, str):
         raise ValueError("El registro del intento no tiene caducidad.")
+    if flow == "totp_reauth" and (user_id is None or not isinstance(session_id, str)):
+        raise ValueError("El intento no está ligado a una sesión.")
     parsed_expiry = datetime.fromisoformat(expires_at)
 
     return GoogleAttempt(
@@ -127,6 +134,7 @@ def _attempt_from_record(payload: object) -> GoogleAttempt:
         user_id=user_id,
         expires_at=parsed_expiry,
         state_hash=state_hash,
+        session_id=session_id,
     )
 
 

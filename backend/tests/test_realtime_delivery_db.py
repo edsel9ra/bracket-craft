@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from migration_helpers import apply_migration, throwaway_database
 
-from app.core.security import get_current_user_id
+from app.core.security import get_current_user_id, get_session_id
 from app.core.database import set_rls_context
 from app.core.realtime_authorization import RealtimeAuthorizer
 from app.core.realtime_delivery import PrivateDelivery
@@ -31,9 +31,10 @@ from test_realtime_policy import envelope, socket_metadata
 
 
 EVALUATION_TIME = datetime(2026, 11, 13, 12, tzinfo=timezone.utc)
+CURRENT_RUNTIME = {'schema': 72, 'enrolled_owners': True}
 
 
-@pytest.mark.parametrize('flow', [{'schema': 55}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 @pytest.mark.parametrize('withdrawal', ['session', 'membership', 'roles', 'irrelevant_permission', 'irrelevant_official'])
 async def test_multiprocess_committed_cutoff_real_transport(flow, withdrawal):
     from realtime_process import ProcessCluster
@@ -67,7 +68,7 @@ async def test_multiprocess_committed_cutoff_real_transport(flow, withdrawal):
         assert outsider.payload(pending_event) is None
 
 
-@pytest.mark.parametrize('flow', [{'schema': 55}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_multiprocess_preapproved_transit_reconnect_other_api_no_replay(flow):
     from realtime_process import ProcessCluster
 
@@ -96,7 +97,7 @@ async def test_multiprocess_preapproved_transit_reconnect_other_api_no_replay(fl
         assert right.payload(new) is not None
 
 
-@pytest.mark.parametrize('flow', [{'schema': 55}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_load_two_processes_real_sockets_batches_failures_memory(flow):
     from realtime_process import ProcessCluster, instrument_sql, percentile
 
@@ -182,7 +183,7 @@ async def test_load_two_processes_real_sockets_batches_failures_memory(flow):
                                  'edge_257_sql': [probe['counts'] for probe in edges]}, sort_keys=True))
 
 
-@pytest.mark.parametrize('flow', [{'schema': 55}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 @pytest.mark.parametrize('withdrawal', ['session', 'membership'])
 async def test_multiprocess_partial_recovery_control_failure_and_restart(flow, withdrawal):
     from realtime_process import ProcessCluster
@@ -353,7 +354,7 @@ async def test_rectification_producer_keeps_three_independent_internal_reference
         assert row['id'] == row['outbox_event_id']
 
 
-@pytest.mark.parametrize('flow', [{'schema': 55}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 @pytest.mark.parametrize('name,private', [
     ('MATCH_CLOSED', False), ('MATCH_UPDATED', False), ('STANDINGS_UPDATED', False),
     ('MATCH_UPDATED', True), ('STANDINGS_UPDATED', True), ('MATCH_REPORT_RECTIFIED', True),
@@ -364,6 +365,10 @@ async def test_parity_http_and_gate_preserve_effective_roles_and_irrelevant_offi
     if private:
         request = await pending(f)
         f.reader_id = f.context.user_id
+        await f.admin.execute("""
+            INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+            VALUES ($1, decode('01', 'hex'), 0) ON CONFLICT (user_id) DO NOTHING
+        """, f.reader_id)
         assert (await decide(f, request)).status_code == 200
         event.update(scope='organization', version_id=str(await f.admin.fetchval(
             'SELECT id FROM match_report_versions WHERE match_id=$1', MATCH)))
@@ -634,17 +639,27 @@ async def test_snapshot_adapter_reads_primary_with_real_application_role(flow):
 @pytest.fixture
 async def http_reader(flow):
     api.dependency_overrides.pop(get_auth_context)
+    sessions = {}
 
     async def identity():
         return flow.reader_id
 
+    async def session_id():
+        if flow.reader_id not in sessions:
+            sessions[flow.reader_id] = await flow.admin.fetchval("""
+                INSERT INTO user_sessions (id, user_id, expires_at)
+                VALUES ($1, $2, CURRENT_TIMESTAMP + INTERVAL '1 hour') RETURNING id
+            """, uuid4(), flow.reader_id)
+        return sessions[flow.reader_id]
+
     flow.reader_id = UUID(USER)
     api.dependency_overrides[get_current_user_id] = identity
+    api.dependency_overrides[get_session_id] = session_id
     flow.client.headers['X-Organization-ID'] = ORG
     yield flow
 
 
-@pytest.mark.parametrize('flow', [{'schema': 54}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 @pytest.mark.parametrize('roles', ['reader', 'multirole'])
 async def test_http_baseline_member_reads_without_write_permission_or_assignment(http_reader, roles):
     f = http_reader
@@ -665,7 +680,7 @@ async def test_http_baseline_member_reads_without_write_permission_or_assignment
     assert len(versions.json()) == 1
 
 
-@pytest.mark.parametrize('flow', [{'schema': 54}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_http_baseline_foreign_absent_and_unconfirmed_resources(http_reader):
     f = http_reader
     for suffix in ['operation', 'report-versions', 'report-versions/1']:
@@ -678,7 +693,7 @@ async def test_http_baseline_foreign_absent_and_unconfirmed_resources(http_reade
     assert (await f.client.get(f'/api/v1/matches/{MATCH}/report-versions/99')).status_code == 404
 
 
-@pytest.mark.parametrize('flow', [{'schema': 54}], indirect=True)
+@pytest.mark.parametrize('flow', [CURRENT_RUNTIME], indirect=True)
 async def test_http_baseline_platform_without_membership_and_member_without_roles(http_reader):
     f = http_reader
     platform = uuid4()
