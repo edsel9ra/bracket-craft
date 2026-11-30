@@ -1,6 +1,6 @@
 # Spec 055 — Borrado y exportación de datos personales y desvinculación de Google (F19)
 
-Estado: borrador, pendiente de aprobación de la spec. DA-1–DA-4 resueltas el 2026-11-30 («todas (a)»).
+Estado: aprobada el 2026-11-30 («Apruebo la spec 055»). DA-1–DA-4 resueltas el 2026-11-30 («todas (a)»). Plan y tareas pendientes de aprobación.
 
 ## Decisiones del usuario (2026-11-30)
 
