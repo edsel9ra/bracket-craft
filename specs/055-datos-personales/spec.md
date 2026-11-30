@@ -1,6 +1,13 @@
 # Spec 055 — Borrado y exportación de datos personales y desvinculación de Google (F19)
 
-Estado: borrador
+Estado: borrador, pendiente de aprobación de la spec. DA-1–DA-4 resueltas el 2026-11-30 («todas (a)»).
+
+## Decisiones del usuario (2026-11-30)
+
+- **DA-1 = (a).** El titular gestiona los datos de su cuenta. El jugador o su representante acreditado solicita ante la organización correspondiente; una persona autorizada de esa organización tramita, también cuando el jugador no tiene cuenta.
+- **DA-2 = (a).** Se conservan intactos los originales inmutables y se minimiza o anonimiza la identidad personal en las proyecciones derivadas que puedan cambiar, sin modificar documentos publicados ni resultados.
+- **DA-3 = (a).** Exportación estructurada en JSON, con archivos propios autorizados cuando apliquen, mediante descarga autenticada y de disponibilidad limitada; sin adjuntos por correo.
+- **DA-4 = (a).** Si Google es la única credencial, se bloquea la desvinculación hasta que el titular establezca y compruebe una contraseña local con su identidad de Google vigente y las verificaciones aplicables.
 
 ## Contexto y objetivo
 
@@ -43,23 +50,23 @@ La cuenta de acceso y el registro de jugador son ámbitos distintos. El registro
 ### Solicitud, identidad y alcance
 
 - **RF-001.** CUANDO el titular autenticado abra la gestión de sus datos de cuenta, EL SISTEMA ofrecerá solicitar su exportación o borrado sin exigir una membresía ni una organización activa.
-- **RF-002.** CUANDO se solicite actuar sobre datos de jugador, EL SISTEMA comprobará la identidad, la representación cuando aplique, el permiso de trámite y la organización conforme a DA-1, sin inferir vínculo con una cuenta ni buscar o devolver información de otros tenants.
+- **RF-002.** CUANDO el jugador o su representante acreditado solicite actuar sobre datos de jugador ante la organización que los custodia, EL SISTEMA permitirá el trámite solo a una persona autorizada de esa organización. Comprobará la identidad del jugador o representante, su representación cuando aplique y el permiso de trámite; no exigirá que el jugador tenga cuenta, no inferirá un vínculo con ella ni buscará o devolverá información de otros tenants (DA-1).
 - **RF-003.** CUANDO el titular autorice una exportación, un borrado de cuenta o una desvinculación, EL SISTEMA exigirá confirmación explícita y prueba reciente de una credencial de esa cuenta, más el segundo factor cuando ya esté activo o lo exija la política aplicable de la 054. Verificar el correo no sustituye ninguna de esas pruebas ni concede acceso a la organización.
 - **RF-004.** SI la identidad, mandato o permiso no es válido o deja de serlo antes de entregar o ejecutar la solicitud, ENTONCES EL SISTEMA rechazará la operación sin entregar datos, provocar efectos parciales ni revelar si existe un registro ajeno.
 
 ### Exportación y borrado
 
 - **RF-005.** CUANDO se autorice una exportación, EL SISTEMA entregará únicamente los datos personales del ámbito solicitado. La exportación de cuenta puede identificar las membresías propias sin incluir contenido interno de las organizaciones; la de jugador se limita a una organización y excluye datos identificables de terceros.
-- **RF-006.** CUANDO se prepare y entregue una exportación, EL SISTEMA aplicará el formato y canal acordados en DA-3; comprobará la autorización de quien la recibe, impedirá su acceso público y dejará de ofrecer la copia temporal cuando caduque o se revoque el acceso.
+- **RF-006.** CUANDO se prepare y entregue una exportación, EL SISTEMA proporcionará una copia estructurada en JSON y los archivos propios autorizados cuando apliquen, mediante descarga autenticada y temporal, sin adjuntos por correo. Comprobará la autorización de quien la recibe, impedirá el acceso público y dejará de ofrecer la copia cuando caduque o se revoque el acceso (DA-3).
 - **RF-007.** CUANDO la persona autorizada revise una solicitud antes de confirmar el borrado, EL SISTEMA distinguirá los datos y accesos que se eliminarán de los que se conservarán y explicará el motivo de conservación. SI una dependencia impide el borrado sin dejar una organización sin responsable o sin infringir la inmutabilidad, ENTONCES EL SISTEMA indicará lo que falta resolver sin realizar un borrado parcial inadvertido.
 - **RF-008.** CUANDO se ejecute el borrado de una cuenta, EL SISTEMA impedirá nuevos accesos con sus credenciales, revocará todas sus sesiones y credenciales o pruebas pendientes de esa cuenta, y no borrará registros de jugador ni datos de una organización por el mero hecho de borrar la cuenta.
-- **RF-009.** CUANDO se ejecute el borrado autorizado de datos de jugador, EL SISTEMA suprimirá los datos personales prescindibles del ámbito autorizado y retirará la foto y la ficha de las superficies controladas por el producto conforme a las reglas de consentimiento. Aplicará DA-2 a las referencias que deban conservarse, sin editar ni eliminar actas confirmadas o versiones publicadas ni cambiar sus resultados.
+- **RF-009.** CUANDO se ejecute el borrado autorizado de datos de jugador, EL SISTEMA suprimirá los datos personales prescindibles del ámbito autorizado y retirará la foto y la ficha de las superficies controladas por el producto conforme a las reglas de consentimiento. Allí donde las referencias deban conservarse, minimizará o anonimizará la identidad personal en las proyecciones derivadas que puedan cambiar. Nunca editará ni eliminará los originales inmutables, incluidos actas confirmadas y versiones publicadas, ni cambiará los resultados (DA-2).
 - **RF-010.** SI se repite o coincide una solicitud de borrado sobre el mismo ámbito, ENTONCES EL SISTEMA no duplicará efectos ni restaurará datos ya suprimidos. No informará que algo fue borrado si quedó conservado por una excepción.
 
 ### Desvinculación, sesiones y trazabilidad
 
 - **RF-011.** CUANDO el titular confirme la desvinculación con una vía de acceso alternativa válida, EL SISTEMA retirará el vínculo de Google de esa cuenta, cerrará sus sesiones e invalidará los intentos de acceso pendientes que dependan del vínculo; conservará su credencial alternativa, membresías, estado de verificación del correo y política de segundo factor.
-- **RF-012.** SI Google es la única primera credencial, ENTONCES EL SISTEMA aplicará DA-4 sin dejar una cuenta activa sin vía de acceso. TOTP, los códigos de recuperación y un buzón verificado por sí solos no cuentan como credencial alternativa.
+- **RF-012.** SI Google es la única primera credencial, ENTONCES EL SISTEMA bloqueará la desvinculación hasta que el titular establezca y compruebe una contraseña local con una prueba vigente de su identidad de Google y las verificaciones de RF-003. Si no completa este paso, conservará el vínculo. TOTP, los códigos de recuperación y un buzón verificado por sí solos no cuentan como credencial alternativa (DA-4).
 - **RF-013.** SI se intenta acceder de nuevo con la identidad desvinculada, ENTONCES EL SISTEMA no autenticará a la cuenta anterior ni la volverá a vincular por coincidencia de correo. Un vínculo posterior exige el flujo explícito y verificado de la 013.
 - **RF-014.** CUANDO se tramite, complete o rechace una solicitud o se desvincule Google, EL SISTEMA registrará la acción, el ámbito, el responsable, la fecha y el resultado en la auditoría aplicable, con referencia mínima y sin guardar el contenido exportado, documentos, fechas de nacimiento, fotos ni credenciales.
 
@@ -84,7 +91,7 @@ La cuenta de acceso y el registro de jugador son ámbitos distintos. El registro
 - **CL-3.** Solicitud sobre una foto aún publicada o un jugador citado en un acta confirmada: se retira la exposición que corresponda sin reescribir el acta ni cambiar resultados (RF-009, DA-2).
 - **CL-4.** Cuenta que es única responsable de una organización: resolver la dependencia antes de borrar; el bloqueo preserva los accesos existentes (RF-007).
 - **CL-5.** Exportación caducada o persona que perdió su autorización entre la solicitud y la entrega: no se descarga la copia (RF-004, RF-006).
-- **CL-6.** Cuenta solo-Google, con correo verificado o TOTP activo: ninguna de esas dos pruebas sirve como primera credencial alternativa (RF-012).
+- **CL-6.** Cuenta solo-Google, con correo verificado o TOTP activo: ninguna de esas dos pruebas sirve como primera credencial alternativa. Se mantiene el vínculo si no se comprueba la nueva contraseña local (RF-012).
 - **CL-7.** Dos confirmaciones simultáneas o una sesión antigua tras el borrado o la desvinculación: no se repiten efectos ni se conserva acceso revocado (RF-008, RF-010–RF-011).
 
 ## Fuera de alcance
@@ -97,14 +104,11 @@ La cuenta de acceso y el registro de jugador son ámbitos distintos. El registro
 ## Criterios de finalización
 
 1. Se prueban la exportación y el borrado para una cuenta con y sin organización, y para un jugador con y sin cuenta; se rechazan identidad, representación o ámbito ajenos, incluso al perder autorización después de solicitar (RF-001–RF-006, RNF-001).
-2. Se valida una exportación privada con datos propios y sin secretos ni datos de terceros; no puede descargarse fuera del periodo o por otro usuario. No se amplía ninguna proyección pública (RF-005–RF-006, RNF-002).
-3. Las pruebas verifican borrado autorizado, conservación informada, repetición, sesión revocada, dependencia organizativa no resuelta e integridad de actas, rectificaciones y resultados. Se verifica también la retirada de foto y ficha conforme al consentimiento (RF-007–RF-010, RNF-003).
-4. Se prueban desvinculación con credencial alternativa, tratamiento de solo-Google, prevención de reasociación implícita y conservación de la política TOTP y del estado de correo. La auditoría queda verificable sin datos sensibles (RF-011–RF-014).
+2. Se valida una exportación privada en JSON con datos y archivos propios autorizados y sin secretos, datos de terceros ni adjuntos por correo; no puede descargarse fuera del periodo o por otro usuario. No se amplía ninguna proyección pública (RF-005–RF-006, RNF-002).
+3. Las pruebas verifican borrado autorizado, conservación informada, repetición, sesión revocada, dependencia organizativa no resuelta, minimización o anonimización en proyecciones modificables e integridad de actas, rectificaciones y resultados. Se verifica también la retirada de foto y ficha conforme al consentimiento (RF-007–RF-010, RNF-003).
+4. Se prueban desvinculación con credencial alternativa, bloqueo para solo-Google hasta comprobar la contraseña local, prevención de reasociación implícita y conservación de la política TOTP y del estado de correo. La auditoría queda verificable sin datos sensibles (RF-011–RF-014).
 5. Se comprueban ES/EN, teclado y axe y se actualiza la documentación afectada al implementar. Se completan los checks aplicables, incluido E2E (RNF-004).
 
 ## Dudas abiertas
 
-- **DA-1. [NECESITA ACLARACIÓN] ¿Quién solicita y tramita datos de jugador?** (a) Recomendada: el titular gestiona su cuenta; el jugador o representante acreditado solicita a la organización correspondiente y una persona autorizada de esa organización tramita, también si no hay cuenta. (b) Solo tramita internamente la organización ante una petición verificada fuera del producto. (c) El jugador o representante tramita en autoservicio tras una vinculación verificada por cada organización, sin coincidencias automáticas.
-- **DA-2. [NECESITA ACLARACIÓN] ¿Qué se mantiene visible cuando existen referencias deportivas inmutables?** (a) Recomendada: conservar intacto el original y minimizar o anonimizar la identidad personal en proyecciones derivadas que ya puedan cambiar, sin modificar documentos publicados ni resultados. (b) Conservar las menciones históricas mínimas que ya se muestran y suprimir el perfil mutable y la imagen. (c) Conservar menciones mínimas en las pantallas internas autorizadas y ocultarlas en nuevas consultas públicas derivadas que no sean el documento publicado.
-- **DA-3. [NECESITA ACLARACIÓN] ¿Qué formato y canal se usarán para la exportación?** (a) Recomendada: copia estructurada en JSON, con archivos propios autorizados si aplican, mediante descarga autenticada de disponibilidad limitada; sin adjuntos por correo. (b) Copia tabular en CSV, con archivos propios autorizados si aplican, mediante descarga autenticada. (c) Informe legible en PDF, con los archivos propios autorizados entregados por el mismo canal privado.
-- **DA-4. [NECESITA ACLARACIÓN] ¿Cómo se desvincula Google cuando es la única credencial?** (a) Recomendada: bloquear la desvinculación hasta que el titular establezca y compruebe una contraseña local con su identidad de Google vigente y las verificaciones aplicables. (b) Ofrecer una transición guiada que en la misma operación verifique la identidad y configure la contraseña antes de retirar el vínculo. (c) No incorporar alta de contraseña para cuentas solo-Google en F19; permitir retirar el vínculo de esas cuentas únicamente como parte del borrado confirmado.
+Ninguna. DA-1–DA-4 están resueltas (ver «Decisiones del usuario»).
