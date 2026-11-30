@@ -12,7 +12,7 @@ const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.met
 function createLoginLanding(auth: { organizationId: string | null }, request: () => Promise<unknown>) {
   const source = read('composables/useLoginLanding.ts');
   const initialize = runInNewContext(ts.transpile(source.replace(/^import .*\n/gm, '').replace('export function', 'function') + '\nuseLoginLanding'), {
-    useAuthStore: () => auth, useApi: () => ({ request }), isTotpRequired, totpRedirect, totpDestination,
+    useAuthStore: () => auth, useApi: () => ({ request }), isTotpRequired, totpRedirect, totpDestination, URL,
   });
   return initialize() as (destination?: unknown, withoutOrganization?: string) => Promise<unknown>;
 }
@@ -48,6 +48,18 @@ test('054 review: a platform user without an organization keeps a requested acco
   assert.equal(await landing(undefined), '/admin');
   assert.equal(await landing('//external.invalid'), '/admin');
   assert.equal(probes, 2);
+});
+
+test('054 review: Workspace destinations require an organization after sign-in', async () => {
+  const target = '/workspace/tournaments?q=uno#agenda';
+  const member = createLoginLanding({ organizationId: 'org' }, async () => assert.fail('unexpected platform probe'));
+  const staff = createLoginLanding({ organizationId: null }, async () => {});
+  const visitor = createLoginLanding({ organizationId: null }, async () => { throw { status: 403 }; });
+  assert.equal(await staff(target), '/admin');
+  assert.equal(await visitor(target), '/organization');
+  assert.equal(await staff('/workspace?tab=matches'), '/admin');
+  assert.equal(await member(target), target);
+  assert.equal(await staff('/account/totp'), '/account/totp');
 });
 
 test('054: only a completed first step is adopted as a session', async () => {
