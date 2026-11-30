@@ -1,19 +1,21 @@
 from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pyotp
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
 from app.core.development_credentials import DEVELOPMENT_TOTP_SEED
 from app.modules.matches.formations import FORMATION_SLOTS
 from app.modules.totp import service as totp_service
-from db_helpers import create_tenant_owner
+from db_helpers import application_database_url, create_tenant_owner
+from migration_helpers import throwaway_database
 from scripts import seed_demo
 from scripts.seed_demo import (
     ADVANCEMENT_SPECS,
@@ -196,6 +198,45 @@ async def test_demo_totp_rejects_non_development(monkeypatch):
     monkeypatch.setattr(totp_service, "get_settings", lambda: settings)
     code = pyotp.TOTP(DEVELOPMENT_TOTP_SEED).now()
     assert totp_service._accepted_totp_step(DEVELOPMENT_TOTP_SEED, code, None) is None
+
+
+async def test_realtime_demo_totp_enrollment_crosses_an_interval_boundary(database_admin_url, monkeypatch):
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("TOTP_SECRET_KEY", "test-fixture-only-" * 3)
+    get_settings.cache_clear()
+    boundary = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    clock = boundary - timedelta(milliseconds=1001)
+    confirm = totp_service.confirm_setup
+
+    class Clock:
+        @staticmethod
+        def now(tz):
+            return clock.astimezone(tz)
+
+    async def confirm_after_boundary(*args, **kwargs):
+        nonlocal clock
+        clock = boundary
+        return await confirm(*args, **kwargs)
+
+    try:
+        async with throwaway_database(database_admin_url, last=72) as db:
+            name = await db.fetchval("SELECT current_database()")
+            engine = create_async_engine(make_url(application_database_url()).set(database=name))
+            try:
+                async with AsyncSession(engine, expire_on_commit=False) as session:
+                    async with session.begin():
+                        user_id = await seed_demo._ensure_demo_user(session, email=f"demo-{uuid4()}@example.test")
+                    monkeypatch.setattr(seed_demo, "datetime", Clock)
+                    monkeypatch.setattr(totp_service, "datetime", Clock)
+                    monkeypatch.setattr(totp_service, "confirm_setup", confirm_after_boundary)
+                    await seed_demo._ensure_demo_totp(session, user_id, "realtime owner", previous_step=True)
+                assert await db.fetchval(
+                    "SELECT last_step FROM account_totp_factors WHERE user_id = $1", user_id,
+                ) == int(boundary.timestamp()) // 30 - 1
+            finally:
+                await engine.dispose()
+    finally:
+        get_settings.cache_clear()
 
 
 async def _create_tournament_with_team(

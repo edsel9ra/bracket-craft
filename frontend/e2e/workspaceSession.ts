@@ -12,9 +12,11 @@ export async function waitForHydration(page: Page): Promise<void> {
   }, undefined, { timeout: SETUP_TIMEOUT_MS });
 }
 
-export async function firstStep(page: Page, credentials: DemoCredentials, locale: E2ELocale = E2E_LOCALE): Promise<void> {
+export async function firstStep(
+  page: Page, credentials: DemoCredentials, locale: E2ELocale = E2E_LOCALE, loginPath = '/login',
+): Promise<void> {
   page.setDefaultNavigationTimeout(SETUP_TIMEOUT_MS);
-  await page.goto('/login', { waitUntil: 'load' });
+  await page.goto(loginPath, { waitUntil: 'load' });
   await waitForHydration(page);
   await page.getByLabel(labelText(E2E_LABELS.loginEmail, locale), { exact: true }).fill(credentials.email);
   await page.getByLabel(labelText(E2E_LABELS.loginPassword, locale), { exact: true }).fill(credentials.password);

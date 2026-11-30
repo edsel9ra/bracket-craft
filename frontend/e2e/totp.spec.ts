@@ -72,7 +72,7 @@ for (const width of [1440, 390]) for (const theme of ['dark', 'light'] as const)
       });
       expect(registered.status(), 'create a unique owner using the normal endpoint').toBe(201);
       await firstStep(page, credentials, locale);
-      await expect(page).toHaveURL(/\/account\/totp$/);
+      await expect(page).toHaveURL(url => url.pathname === '/account/totp' && url.searchParams.get('redirect') === '/workspace');
       await waitThemeHydration(page);
       await assertTheme(page, theme, theme);
       const setup = page.getByRole('button', { name: en ? 'Set up second factor' : 'Configurar segundo factor', exact: true });
@@ -96,8 +96,9 @@ for (const width of [1440, 390]) for (const theme of ['dark', 'light'] as const)
       const codes = await page.locator('section ul code').allTextContents();
       expect(codes.length).toBe(10);
       await page.getByRole('link', { name: labelText(E2E_LABELS.loginSubmit, locale), exact: true }).click();
-      await firstStep(page, credentials, locale);
-      await expect(page).toHaveURL(/\/auth\/totp$/);
+      await expect(page).toHaveURL(url => url.pathname === '/login' && url.searchParams.get('redirect') === '/workspace');
+      await firstStep(page, credentials, locale, '/login?redirect=/workspace');
+      await expect(page).toHaveURL(url => url.pathname === '/auth/totp' && url.searchParams.get('redirect') === '/workspace');
       await page.reload();
       await expect(page.getByLabel(inputLabel, { exact: true })).toBeVisible();
       const session = await context.request.get(`${demoApiBase()}/auth/session`);

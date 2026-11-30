@@ -369,15 +369,16 @@ async def _ensure_demo_totp(
         )
         if started is None:
             raise RuntimeError(f"No se pudo iniciar la configuración del factor demo: {account}")
-    enrolled_at = datetime.now(timezone.utc)
-    if previous_step:
-        period = totp_policy.INTERVAL_SECONDS
-        remaining = period - enrolled_at.timestamp() % period
-        if remaining < 1:
-            await asyncio.sleep(remaining)
-            enrolled_at = datetime.now(timezone.utc)
-        enrolled_at -= timedelta(seconds=period)
-    await totp_service.confirm_setup(db, user_id, session_id, pyotp.TOTP(secret).at(enrolled_at))
+    period = totp_policy.INTERVAL_SECONDS
+    totp = pyotp.TOTP(secret, interval=period)
+    step = int(datetime.now(timezone.utc).timestamp()) // period
+    try:
+        await totp_service.confirm_setup(db, user_id, session_id, totp.generate_otp(step - int(previous_step)))
+    except totp_service.TotpInvalid:
+        next_step = int(datetime.now(timezone.utc).timestamp()) // period
+        if not previous_step or next_step <= step:
+            raise
+        await totp_service.confirm_setup(db, user_id, session_id, totp.generate_otp(next_step - 1))
 
 
 async def _ensure_demo_organization(db: AsyncSession, user_id: UUID) -> UUID:
