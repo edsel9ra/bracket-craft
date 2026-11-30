@@ -73,7 +73,7 @@ async def account(database_admin_url, monkeypatch):
             await engine.dispose()
 
 
-async def test_setup_material_once_and_one_atomic_activation(account):
+async def test_setup_material_once_and_one_atomic_activation(account, monkeypatch):
     client, db, limiter = account
     initial = await client.get(f"{PATH}/status")
     assert initial.status_code == 200
@@ -91,11 +91,22 @@ async def test_setup_material_once_and_one_atomic_activation(account):
     assert secret not in status.text
     other = {"Authorization": f"Bearer {create_access_token(UUID(LOCAL), UUID(SESSION_B))}"}
     assert not (await client.get(f"{PATH}/status", headers=other)).json()["setup_pending"]
-    now = datetime.now(timezone.utc)
+    now = datetime(2026, 1, 1, 0, 0, 15, tzinfo=timezone.utc)
+    monkeypatch.setattr(totp_service, "datetime", Mock(now=lambda tz: now))
     code = pyotp.TOTP(secret).at(now)
     invalid = await client.post(f"{PATH}/setup/confirm", json={"code": "invalid"})
     assert invalid.status_code == 401 and invalid.json()["code"] == "TOTP_INVALID"
     assert await db.fetchval("SELECT count(*) FROM account_totp_factors") == 0
+
+    authenticated_confirmations = asyncio.Barrier(2)
+    confirm_setup = totp_service.confirm_setup
+
+    async def confirm_after_both_authenticated(*args, **kwargs):
+        async with asyncio.timeout(10):
+            await authenticated_confirmations.wait()
+        return await confirm_setup(*args, **kwargs)
+
+    monkeypatch.setattr(totp_service, "confirm_setup", confirm_after_both_authenticated)
     results = await asyncio.gather(*[
         client.post(f"{PATH}/setup/confirm", json={"code": code}) for _ in range(2)
     ])
