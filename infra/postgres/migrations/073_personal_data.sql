@@ -149,7 +149,7 @@ BEGIN
     END IF;
     SELECT id INTO v_member FROM public.organization_users
     WHERE organization_id = p_org AND user_id = v_user AND is_active;
-    PERFORM 1 FROM public.players WHERE id = p_player AND organization_id = p_org FOR KEY SHARE;
+    PERFORM 1 FROM public.players WHERE id = p_player AND organization_id = p_org AND erased_at IS NULL FOR SHARE;
     IF NOT FOUND OR v_member IS NULL THEN
         RETURN NULL;
     END IF;
@@ -567,3 +567,175 @@ REVOKE ALL ON FUNCTION public.privacy_owner_memberships(UUID), public.privacy_er
     public.privacy_lock_erasure(UUID), public.privacy_erase_account(UUID, UUID, TEXT, TEXT, BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.privacy_preview_erasure(UUID, UUID), public.privacy_lock_erasure(UUID),
     public.privacy_erase_account(UUID, UUID, TEXT, TEXT, BIGINT) TO bracket_app;
+
+ALTER TABLE public.players
+    ADD COLUMN erased_at TIMESTAMPTZ,
+    ALTER COLUMN document_type DROP NOT NULL,
+    ALTER COLUMN national_id_encrypted DROP NOT NULL,
+    ALTER COLUMN national_id_hmac DROP NOT NULL,
+    ALTER COLUMN issuing_country DROP NOT NULL,
+    ALTER COLUMN birth_date_encrypted DROP NOT NULL,
+    ALTER COLUMN age_at_reference DROP NOT NULL,
+    ALTER COLUMN age_reference_year DROP NOT NULL,
+    ADD CONSTRAINT player_privacy_personal_fields CHECK (
+        CASE WHEN erased_at IS NULL THEN
+            document_type IS NOT NULL AND national_id_encrypted IS NOT NULL AND national_id_hmac IS NOT NULL
+            AND issuing_country IS NOT NULL AND birth_date_encrypted IS NOT NULL AND age_at_reference IS NOT NULL
+            AND age_reference_year IS NOT NULL
+        ELSE
+            document_type IS NULL AND national_id_encrypted IS NULL AND national_id_hmac IS NULL
+            AND issuing_country IS NULL AND birth_date_encrypted IS NULL AND age_at_reference IS NULL
+            AND age_reference_year IS NULL AND photo_url IS NULL
+        END
+    );
+
+CREATE TABLE public.player_privacy_object_jobs (
+    object_key TEXT PRIMARY KEY,
+    available_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_player_privacy_object_jobs_due ON public.player_privacy_object_jobs (available_at, object_key);
+CREATE INDEX idx_rosters_photo_object_key ON public.rosters (photo_object_key) WHERE photo_object_key IS NOT NULL;
+ALTER TABLE public.player_privacy_object_jobs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.player_privacy_object_jobs FROM PUBLIC, bracket_app;
+
+CREATE FUNCTION public.privacy_guard_roster_photo()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT NEW.photo_consent AND NEW.photo_object_key IS NULL THEN
+        RETURN NEW;
+    END IF;
+    PERFORM 1 FROM public.players
+    WHERE id = NEW.player_id AND organization_id = NEW.organization_id AND erased_at IS NULL
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Jugador no disponible para consentimiento de imagen' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.photo_object_key IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended(NEW.photo_object_key, 73));
+        IF EXISTS (SELECT 1 FROM public.player_privacy_object_jobs WHERE object_key = NEW.photo_object_key) THEN
+            RAISE EXCEPTION 'Objeto no disponible para la inscripción' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER privacy_guard_roster_photo
+BEFORE INSERT OR UPDATE OF photo_consent, photo_object_key, player_id, organization_id ON public.rosters
+FOR EACH ROW EXECUTE FUNCTION public.privacy_guard_roster_photo();
+REVOKE ALL ON FUNCTION public.privacy_guard_roster_photo() FROM PUBLIC;
+
+CREATE FUNCTION public.privacy_erase_player(p_session UUID, p_org UUID, p_case UUID)
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_case public.player_privacy_requests%ROWTYPE;
+    v_now TIMESTAMPTZ := clock_timestamp();
+    v_member UUID;
+BEGIN
+    IF v_user IS NULL OR NOT public.sanction_member_has_permission(p_org, 'MANAGE_PERSONAL_DATA_REQUESTS')
+       OR public.account_org_totp_blocked(p_org) THEN
+        RETURN FALSE;
+    END IF;
+    SELECT id INTO v_member FROM public.organization_users
+    WHERE organization_id = p_org AND user_id = v_user AND is_active;
+    SELECT * INTO v_case FROM public.player_privacy_requests
+    WHERE id = p_case AND organization_id = p_org AND purpose = 'erasure' AND status = 'pending' AND expires_at > v_now;
+    IF NOT FOUND OR NOT public.privacy_player_delivery_allowed(v_case.opened_by_member_id, p_org) THEN
+        RETURN FALSE;
+    END IF;
+    PERFORM 1 FROM public.rosters WHERE player_id = v_case.player_id AND organization_id = p_org
+    ORDER BY id FOR UPDATE;
+    PERFORM 1 FROM public.players WHERE id = v_case.player_id AND organization_id = p_org AND erased_at IS NULL
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    PERFORM 1 FROM public.player_privacy_requests
+    WHERE id = p_case AND status = 'pending' AND expires_at > clock_timestamp() FOR UPDATE;
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    INSERT INTO public.player_privacy_object_jobs (object_key)
+    SELECT DISTINCT photo_object_key FROM public.rosters
+    WHERE player_id = v_case.player_id AND organization_id = p_org AND photo_object_key IS NOT NULL
+      AND photo_object_key LIKE 'private/organizations/' || p_org::text || '/%'
+    ORDER BY photo_object_key
+    ON CONFLICT (object_key) DO NOTHING;
+    UPDATE public.rosters SET photo_consent = FALSE, photo_object_key = NULL
+    WHERE player_id = v_case.player_id AND organization_id = p_org
+      AND (photo_consent OR photo_object_key IS NOT NULL);
+    UPDATE public.players SET first_name = 'Jugador', last_name = 'anonimizado',
+        document_type = NULL, national_id_encrypted = NULL, national_id_hmac = NULL, issuing_country = NULL,
+        birth_date_encrypted = NULL, age_at_reference = NULL, age_reference_year = NULL, photo_url = NULL,
+        erased_at = v_now
+    WHERE id = v_case.player_id AND organization_id = p_org;
+    UPDATE public.player_privacy_requests SET
+        status = 'rejected', recipient_email = NULL, delivery_code_digest = NULL,
+        delivery_session_digest = NULL, delivery_session_expires_at = NULL
+    WHERE organization_id = p_org AND player_id = v_case.player_id AND id <> p_case
+      AND status IN ('pending', 'authorized');
+    UPDATE public.player_privacy_requests SET status = 'completed' WHERE id = p_case;
+    INSERT INTO public.administrative_audit_logs (
+        organization_id, entity_type, entity_id, action, payload, performed_by_member_id
+    ) VALUES (p_org, 'player_privacy_requests', p_case, 'COMPLETE_PLAYER_PRIVACY_ERASURE', '{}', v_member);
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_claim_object_job()
+RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_key TEXT;
+BEGIN
+    SELECT object_key INTO v_key FROM public.player_privacy_object_jobs j
+    WHERE j.available_at <= clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM public.rosters r WHERE r.photo_object_key = j.object_key)
+    ORDER BY j.available_at, j.object_key LIMIT 1 FOR UPDATE OF j SKIP LOCKED;
+    IF NOT FOUND THEN
+        RETURN NULL;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(v_key, 73));
+    IF EXISTS (SELECT 1 FROM public.rosters WHERE photo_object_key = v_key) THEN
+        RETURN NULL;
+    END IF;
+    RETURN v_key;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_finish_object_job(p_key TEXT, p_deleted BOOLEAN)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF p_deleted IS TRUE THEN
+        DELETE FROM public.player_privacy_object_jobs WHERE object_key = p_key;
+    ELSE
+        UPDATE public.player_privacy_object_jobs SET available_at = clock_timestamp() + INTERVAL '5 minutes'
+        WHERE object_key = p_key;
+    END IF;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_purge_expired_secrets(p_limit INTEGER)
+RETURNS VOID LANGUAGE SQL SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    WITH expired AS (
+        SELECT id FROM public.player_privacy_requests
+        WHERE expires_at <= statement_timestamp() AND (
+            recipient_email IS NOT NULL OR delivery_code_digest IS NOT NULL OR delivery_session_digest IS NOT NULL
+        ) ORDER BY expires_at, id LIMIT LEAST(COALESCE(p_limit, 0), 500) FOR UPDATE SKIP LOCKED
+    ), scrub AS (
+        UPDATE public.player_privacy_requests r SET recipient_email = NULL, delivery_code_digest = NULL,
+            delivery_session_digest = NULL, delivery_session_expires_at = NULL
+        FROM expired WHERE r.id = expired.id
+    ), proofs AS (
+        SELECT session_id, purpose FROM public.privacy_google_proofs
+        WHERE expires_at <= statement_timestamp() ORDER BY expires_at
+        LIMIT LEAST(COALESCE(p_limit, 0), 500) FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.privacy_google_proofs p USING proofs
+    WHERE p.session_id = proofs.session_id AND p.purpose = proofs.purpose;
+$$;
+
+REVOKE ALL ON FUNCTION public.privacy_erase_player(UUID, UUID, UUID), public.privacy_claim_object_job(),
+    public.privacy_finish_object_job(TEXT, BOOLEAN), public.privacy_purge_expired_secrets(INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.privacy_erase_player(UUID, UUID, UUID), public.privacy_claim_object_job(),
+    public.privacy_finish_object_job(TEXT, BOOLEAN), public.privacy_purge_expired_secrets(INTEGER) TO bracket_app;

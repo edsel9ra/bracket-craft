@@ -29,6 +29,7 @@ from app.workers.heartbeat import (
     publish_heartbeat,
 )
 from app.workers.account_email import process_account_email_jobs
+from app.workers.personal_data import process_privacy_once, purge_privacy_secrets
 from app.workers.retention import (
     purge_account_recovery_once,
     purge_is_due,
@@ -234,7 +235,8 @@ async def main():
     redis = Redis.from_url(get_settings().redis_url, decode_responses=True)
     try:
         await asyncio.gather(
-            _run_loop(redis), _run_account_email_loop(), _run_notification_email_loop(), _run_webhook_loop()
+            _run_loop(redis), _run_account_email_loop(), _run_notification_email_loop(), _run_webhook_loop(),
+            _run_privacy_loop(),
         )
     finally:
         await redis.aclose()
@@ -313,6 +315,19 @@ async def _run_loop(redis: Redis) -> None:
                 await purge_webhook_deliveries_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga de entregas de webhooks")
+            try:
+                await purge_privacy_secrets()
+            except Exception:
+                logger.error("No se pudo completar la purga de expedientes privados")
+        await asyncio.sleep(1)
+
+
+async def _run_privacy_loop() -> None:
+    while True:
+        try:
+            await process_privacy_once()
+        except Exception:
+            logger.error("No se pudo completar la limpieza privada de fotos")
         await asyncio.sleep(1)
 
 

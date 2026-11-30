@@ -295,6 +295,21 @@ async def open_player(
     return CaseReceipt(id=case)
 
 
+@router.post("/player/requests/{case}/erase", status_code=204)
+async def erase_player(
+    case: UUID, request: Request, context: AuthContext = Depends(get_auth_context),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    await enforce_rate_limit(request, "privacy-player", 5, 60, account_identifier=str(context.user_id))
+    async with db.begin():
+        await set_rls_context(db, context.organization_id, context.user_id)
+        if not await db.scalar(text("SELECT public.privacy_erase_player(:session, :org, :case)"), {
+            "session": session, "org": context.organization_id, "case": case,
+        }):
+            raise case_not_found()
+    return Response(status_code=204, headers=PRIVATE)
+
+
 @router.post("/player/requests/{case}/delivery")
 async def redeem_delivery(
     case: UUID, payload: DeliveryCode, request: Request, response: Response,

@@ -26,9 +26,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
   - Rojo → verde: borrado ausente, confirmación duplicada o último responsable desprotegido → resumen actualizado, bloqueo concurrente, supresión efectiva y cierre de toda vía de acceso sin tocar datos de jugador.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_account_erasure.py tests/test_migration_072.py` en backend; comprobar dos organizaciones, acceso simultáneo y revocación.
   - Evidencia: `2 failed` (previsualización ausente) → `7 passed` en PostgreSQL con la regresión de 072. Dos propietarios intentan borrar al mismo tiempo tras previsualizar dos organizaciones: solo uno completa y ambas conservan responsable. La cuenta borrada queda sin identidad de acceso y conserva un identificador inerte para las referencias.
-- [ ] **T6. Borrar datos de jugador, minimizar las proyecciones y limpiar fotos.** RF-002, RF-004, RF-007, RF-009–RF-010, RF-014; RNF-001–RNF-003.
+- [x] **T6. Borrar datos de jugador, minimizar las proyecciones y limpiar fotos.** RF-002, RF-004, RF-007, RF-009–RF-010, RF-014; RNF-001–RNF-003.
   - Rojo → verde: siguen visibles identidad/foto o cambian actas o cifras → suprimir datos prescindibles y nuevas firmas, mantener originales idénticos y ejecutar limpieza idempotente con reintento sin Redis público; probar otra organización, archivo compartido y permiso perdido.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_player_erasure.py tests/test_personal_data_worker.py tests/test_public_player_profile_endpoint.py` en backend, más suite con BD, `python -m compileall -q app`, Ruff y Bandit.
+  - Evidencia focalizada: `1 failed` (función de borrado ausente) → `76 passed` con PostgreSQL, ficha pública, catálogo y contrato de entorno. La prueba conserva la versión publicada y la referencia deportiva, comprueba la foto compartida, la pérdida de permiso y el reintento privado.
 
 ## Bloque B — frontend, E2E y documentación
 

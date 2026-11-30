@@ -157,7 +157,7 @@ def test_catalog_entity_types():
     assert {spec.entity_type for spec in CATALOG.values()} == {
         "matches", "sanction_cases", "competitive_impact_procedures", "organization_users",
         "organization_invitations", "teams", "stage_slot_resolutions", "organization_webhooks",
-        "tournaments",
+        "tournaments", "player_privacy_requests",
     }
 
 

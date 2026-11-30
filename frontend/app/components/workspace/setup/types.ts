@@ -42,7 +42,7 @@ export interface RosterSummary {
   first_name: string;
   last_name: string;
   dorsal_number: number;
-  age: number;
+  age: number | null;
   photo_url: string | null;
   photo_consent: boolean;
   is_active: boolean;
