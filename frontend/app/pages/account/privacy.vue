@@ -204,7 +204,8 @@ async function download() {
           </button>
           <label v-if="usesPassword">
             {{ t(action === 'set_password' ? 'privacy.newPassword' : 'privacy.password') }}
-            <input v-model="password" type="password" :autocomplete="action === 'set_password' ? 'new-password' : 'current-password'"
+            <input
+              v-model="password" type="password" :autocomplete="action === 'set_password' ? 'new-password' : 'current-password'"
               :minlength="action === 'set_password' ? 8 : 1" maxlength="128" required>
           </label>
           <label v-if="factor">

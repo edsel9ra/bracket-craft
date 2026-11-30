@@ -2,12 +2,13 @@ import asyncio
 import hashlib
 import json
 import secrets
+from datetime import datetime
 from io import BytesIO
 from typing import Literal
 from uuid import UUID
 from zipfile import ZipFile
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,6 +76,18 @@ class DeliveryCode(BaseModel):
 
 class CaseReceipt(BaseModel):
     id: UUID
+
+
+class PlayerCaseSummary(BaseModel):
+    id: UUID
+    player_id: UUID
+    first_name: str
+    last_name: str
+    purpose: Purpose
+    requester_kind: Literal["player", "representative"]
+    status: Literal["pending", "authorized", "completed", "rejected", "expired"]
+    created_at: datetime
+    expires_at: datetime
 
 
 class DeliverySession(BaseModel):
@@ -294,7 +307,8 @@ async def open_player(
             try:
                 await send_notification_email(
                     payload.recipient_email, "Código privado de Bracket Craft",
-                    f"Expediente: {case}\nCódigo de un solo uso: {code}\nCaduca en 24 horas.",
+                    f"Expediente: {case}\nCódigo de un solo uso: {code}\nCaduca en 24 horas.\n"
+                    f"Entrega privada: {get_settings().frontend_base_url.rstrip('/')}/privacy/delivery",
                 )
             except (OSError, RuntimeError, ValueError):
                 raise HTTPException(503, "El envío no está disponible", headers=PRIVATE) from None
@@ -311,6 +325,38 @@ async def erase_player(
     async with db.begin():
         await set_rls_context(db, context.organization_id, context.user_id)
         if not await db.scalar(text("SELECT public.privacy_erase_player(:session, :org, :case)"), {
+            "session": session, "org": context.organization_id, "case": case,
+        }):
+            raise case_not_found()
+    return Response(status_code=204, headers=PRIVATE)
+
+
+@router.get("/player/requests", response_model=list[PlayerCaseSummary])
+async def list_player_requests(
+    response: Response, context: AuthContext = Depends(get_auth_context),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+    offset: int = Query(default=0, ge=0, le=100_000),
+) -> list[PlayerCaseSummary]:
+    async with db.begin():
+        await set_rls_context(db, context.organization_id, context.user_id)
+        rows = await db.scalar(text("SELECT public.privacy_list_player_requests(:session, :org, 25, :offset)"), {
+            "session": session, "org": context.organization_id, "offset": offset,
+        })
+        if rows is None:
+            raise case_not_found()
+    response.headers.update(PRIVATE)
+    return [PlayerCaseSummary.model_validate(row) for row in rows]
+
+
+@router.post("/player/requests/{case}/revoke", status_code=204)
+async def revoke_player(
+    case: UUID, request: Request, context: AuthContext = Depends(get_auth_context),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    await enforce_rate_limit(request, "privacy-player", 5, 60, account_identifier=str(context.user_id))
+    async with db.begin():
+        await set_rls_context(db, context.organization_id, context.user_id)
+        if not await db.scalar(text("SELECT public.privacy_revoke_player(:session, :org, :case)"), {
             "session": session, "org": context.organization_id, "case": case,
         }):
             raise case_not_found()
@@ -355,10 +401,8 @@ async def download_player(
             return row
 
     row = await read_case()
-    if not row["object_keys"]:
-        return _download(json.dumps(row["document"], ensure_ascii=False).encode(), "json")
     response = await _player_download(row["document"], row["object_keys"])
     current = await read_case()
-    if not set(row["object_keys"]).issubset(current["object_keys"]):
+    if row["document"] != current["document"] or not set(row["object_keys"]).issubset(current["object_keys"]):
         return _download(json.dumps(current["document"], ensure_ascii=False).encode(), "json")
     return response
