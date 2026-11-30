@@ -75,10 +75,15 @@ test('F19: prepared Workspace session can review and revoke a request by keyboar
   const first = cards.filter({ hasText: erasures[0].player_id });
   const second = cards.filter({ hasText: erasures[1].player_id });
   await expect(first).toBeVisible();
-  await second.getByRole('button', { name: 'Confirmar borrado' }).press('Enter');
+  const erase = second.getByRole('button', { name: 'Confirmar borrado' });
+  await erase.press('Enter');
   const eraseDialog = page.getByRole('dialog', { name: 'Confirmar borrado' });
   await expect(eraseDialog).toContainText(erasures[1].player_id);
   await expect(eraseDialog).not.toContainText(erasures[0].player_id);
+  await page.keyboard.press('Escape');
+  await expect(eraseDialog).toBeHidden();
+  await expect.soft(erase, await page.evaluate(() => `active element: ${document.activeElement?.tagName}`)).toBeFocused();
+  await erase.press('Enter');
   await eraseDialog.getByRole('button', { name: 'Confirmar borrado' }).click();
   await expect(second).toHaveCount(0);
   await expect(first).toBeVisible();
@@ -95,6 +100,8 @@ test('F19: prepared Workspace session can review and revoke a request by keyboar
     { name: 'bc_theme', value: 'light', url },
   ]);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/api/v1/auth/password', route => route.fulfill({ json: { has_password: true }, headers: replyHeaders }));
+  await page.route('**/api/v1/auth/totp/status', route => route.fulfill({ json: { active: true }, headers: replyHeaders }));
   await page.goto('/account/privacy');
   await waitThemeHydration(page);
   await expect(page.getByRole('heading', { name: 'Privacy and personal data', level: 1 })).toBeVisible();
@@ -102,4 +109,16 @@ test('F19: prepared Workspace session can review and revoke a request by keyboar
   await assertTheme(page, 'light', 'light');
   await assertNoDocumentOverflow(page);
   await auditTheme(page, info, 'personal-data-account-desktop-light-en');
+  await page.getByRole('button', { name: 'Export my data' }).click();
+  await page.getByLabel('Current password').fill('synthetic-password');
+  await page.getByLabel('Six-digit authentication code').fill('123456');
+  const proceed = page.getByRole('button', { name: 'Continue', exact: true });
+  await proceed.press('Enter');
+  const exportDialog = page.getByRole('dialog', { name: 'Export my data' });
+  await expect(exportDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).toBeHidden();
+  await expect(proceed, await page.evaluate(() => `active element: ${document.activeElement?.tagName}`)).toBeFocused();
+  await expect(page.getByLabel('Current password')).toHaveValue('');
+  await expect(page.getByLabel('Six-digit authentication code')).toHaveValue('');
 });

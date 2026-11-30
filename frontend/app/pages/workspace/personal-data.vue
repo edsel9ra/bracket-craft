@@ -114,11 +114,14 @@ async function open() {
 }
 
 async function resolveCase(row: PlayerPrivacyCase, action: 'erase' | 'revoke') {
+  if (busy.value || denied.value || !allowed.value) return;
+  const start = generation;
+  const title = t(`privacy.player.${action}`);
+  const target = t('privacy.player.target', { name: `${row.first_name} ${row.last_name}`, id: row.player_id });
+  const message = `${target} ${t(`privacy.player.confirm.${action}`)}`;
+  if (!await confirm({ title, message, confirmLabel: title, tone: 'danger' }) || generation !== start) return;
+
   await run(async current => {
-    const title = t(`privacy.player.${action}`);
-    const target = t('privacy.player.target', { name: `${row.first_name} ${row.last_name}`, id: row.player_id });
-    const message = `${target} ${t(`privacy.player.confirm.${action}`)}`;
-    if (!await confirm({ title, message, confirmLabel: title, tone: 'danger' }) || !current()) return;
     if (action === 'revoke') await api.revokePlayer(row.id);
     else await api.erasePlayer(row.id);
     if (current()) await readPage(current, offset.value);

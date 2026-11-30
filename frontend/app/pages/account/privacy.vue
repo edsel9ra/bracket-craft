@@ -32,6 +32,7 @@ const preview = ref<ErasurePreview | null>(null);
 const blocked = computed(() => preview.value?.platform_blocked || preview.value?.organizations.some(org => org.blocked));
 const usesPassword = computed(() => hasPassword.value || action.value === 'set_password');
 let generation = 0;
+let confirming = false;
 
 function clear() {
   generation++;
@@ -51,7 +52,7 @@ watch(() => auth.sessionVersion, clear);
 onBeforeUnmount(clear);
 
 async function run(task: (current: () => boolean) => Promise<void>) {
-  if (busy.value) return;
+  if (busy.value || confirming) return;
   const start = generation;
   const current = () => generation === start;
   busy.value = true;
@@ -116,12 +117,23 @@ async function verifyGoogle() {
 
 async function submit() {
   const selected = action.value;
-  if (!selected || (selected === 'erasure' && (!preview.value || blocked.value))) return;
+  if (busy.value || confirming || !selected || (selected === 'erasure' && (!preview.value || blocked.value))) return;
+  const start = generation;
+  const destructive = selected === 'erasure' || selected === 'unlink';
+  const label = t(`privacy.action.${selected}`);
+  confirming = true;
+  const accepted = await confirm({
+    title: label, message: t(`privacy.confirm.${selected}`), confirmLabel: label,
+    tone: destructive ? 'danger' : 'primary',
+  }).finally(() => { confirming = false; });
+  if (generation !== start) return;
+  if (!accepted) {
+    password.value = '';
+    code.value = '';
+    return;
+  }
+
   await run(async current => {
-    const destructive = selected === 'erasure' || selected === 'unlink';
-    const label = t(`privacy.action.${selected}`);
-    if (!await confirm({ title: label, message: t(`privacy.confirm.${selected}`), confirmLabel: label,
-      tone: destructive ? 'danger' : 'primary' }) || !current()) return;
     const proof: PrivacyProof = {
       confirmed: true,
       password: hasPassword.value ? password.value : undefined,
