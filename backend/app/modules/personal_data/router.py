@@ -19,6 +19,7 @@ from app.core.rate_limit import enforce_rate_limit
 from app.core.security import clear_auth_cookie, get_current_user_id, get_session_id, hash_password
 from app.core.storage import StorageError, get_object_storage
 from app.core.tenancy import AuthContext, get_auth_context
+from app.modules.crests.validation import detect_image_type
 from app.modules.totp import service as totp_service
 
 router = APIRouter(prefix="/privacy", tags=["personal data"])
@@ -107,10 +108,13 @@ async def _player_download(document: dict, keys: list[str]) -> Response:
                 image = await get_object_storage().read_export_object(key)
                 if image is None:
                     continue
+                extension = detect_image_type(image)
+                if extension is None:
+                    continue
                 file_count += 1
                 if archive.tell() + len(image) > MAX_EXPORT_ZIP_BYTES:
                     return _download(content, "json")
-                output.writestr(f"photos/{file_count}.jpg", image)
+                output.writestr(f"photos/{file_count}{extension}", image)
     except StorageError:
         raise HTTPException(503, "Los archivos no están disponibles", headers=PRIVATE) from None
     if file_count and archive.tell() <= MAX_EXPORT_ZIP_BYTES:

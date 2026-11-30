@@ -38,7 +38,7 @@ async def test_account_export_checks_authorization_and_uses_only_own_fields(data
             assert await db.fetchval(read, SESSION_A, case) is None
 
 
-@pytest.mark.parametrize("object_value", [None, b"photo-bytes", StorageError("storage unavailable")])
+@pytest.mark.parametrize("object_value", [None, b"invalid-image", b"\xff\xd8\xffphoto", StorageError("storage unavailable")])
 async def test_player_export_uses_zip_only_for_available_files(monkeypatch, object_value):
     storage = AsyncMock()
     if isinstance(object_value, StorageError):
@@ -54,7 +54,7 @@ async def test_player_export_uses_zip_only_for_available_files(monkeypatch, obje
         return
     result = await router._player_download(document, ["owned-object"])
     assert result.headers["Cache-Control"] == "no-store"
-    if object_value is None:
+    if object_value in (None, b"invalid-image"):
         assert result.media_type == "application/json"
         assert json.loads(result.body) == document
     else:
@@ -108,6 +108,20 @@ async def test_player_export_over_the_zip_budget_still_returns_json(monkeypatch)
     assert response.headers["Cache-Control"] == "no-store"
     assert response.media_type == "application/json"
     assert json.loads(response.body) == document
+
+
+@pytest.mark.parametrize(("extension", "image"), [
+    ("png", b"\x89PNG\r\n\x1a\nphoto"),
+    ("webp", b"RIFF\x10\x00\x00\x00WEBPphoto"),
+])
+async def test_player_export_names_images_by_their_signature(monkeypatch, extension, image):
+    storage = AsyncMock()
+    storage.read_export_object.return_value = image
+    monkeypatch.setattr(router, "get_object_storage", lambda: storage)
+    response = await router._player_download({}, ["photo.jpg"])
+    with ZipFile(BytesIO(response.body)) as archive:
+        assert archive.namelist() == ["personal-data.json", f"photos/1.{extension}"]
+        assert archive.read(f"photos/1.{extension}") == image
 
 
 async def test_player_export_decrypts_only_the_authorized_case(database_admin_url):
