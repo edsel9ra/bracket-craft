@@ -107,6 +107,7 @@ onMounted(() => {
       <p class="eyebrow">Bracket Craft</p>
       <h1 id="organization-title" ref="titleElement" tabindex="-1">{{ t('organization.title') }}</h1>
       <p class="organization-copy">{{ t('organization.description') }}</p>
+      <NuxtLink to="/account/totp">{{ t('totp.account') }}</NuxtLink>
 
       <p v-if="errorMessage" id="organization-error" class="field-error" role="alert">
         {{ errorMessage }}

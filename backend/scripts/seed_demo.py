@@ -10,17 +10,21 @@ import asyncio
 import hashlib
 import hmac
 import json
+import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+import pyotp
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import DEVELOPMENT_ENVS, get_settings
 from app.core.database import SessionFactory, engine, set_rls_context
-from app.core.security import hash_password
+from app.core.development_credentials import DEVELOPMENT_TOTP_SEED
+from app.core.security import create_user_session, decode_access_token_claims, hash_password, verify_password
 from app.core.tenancy import AuthContext
 from app.modules.advancement.assignments import record_match_slot_assignments
 from app.modules.matches.formations import FORMATION_SLOTS
@@ -28,6 +32,8 @@ from app.modules.matches.schemas import CloseMatchReportDTO, MatchEventPayload
 from app.modules.matches.service import CloseMatchReportService
 from app.modules.rules_engine.defaults import DEFAULT_RULES_CONFIG
 from app.modules.rules_engine.engine import validate_rules_config
+from app.modules.totp import policy as totp_policy
+from app.modules.totp import service as totp_service
 
 
 DEMO_USER_EMAIL = "demo.owner@bracketcraft.dev"
@@ -308,6 +314,71 @@ async def _ensure_demo_approver(db: AsyncSession, organization_id: UUID, owner_i
         ON CONFLICT (organization_user_id, role_id) DO NOTHING
     """), {"organization_id": str(organization_id), "user_id": str(user_id)})
     return user_id
+
+
+async def _ensure_demo_totp(
+    db: AsyncSession, user_id: UUID, account: str, *, previous_step: bool = False,
+) -> None:
+    settings = get_settings()
+    if settings.app_env.lower().strip() not in DEVELOPMENT_ENVS:
+        raise RuntimeError("El factor demo solo puede configurarse en desarrollo o local")
+    if settings.totp_secret_key is None:
+        raise RuntimeError("TOTP_SECRET_KEY es necesaria para configurar las cuentas demo")
+    key = settings.totp_secret_key.get_secret_value()
+    secret = DEVELOPMENT_TOTP_SEED
+
+    def warn() -> None:
+        print(
+            f"Aviso: no coincide la credencial o factor de desarrollo de {account}; "
+            "se conserva la cuenta sin modificarla. El E2E determinista requiere una base demo limpia.",
+            file=sys.stderr,
+        )
+
+    async with db.begin():
+        await set_rls_context(db, None, user_id)
+        password_hash = await db.scalar(text("SELECT password_hash FROM users WHERE id = :id"), {"id": user_id})
+        if not password_hash or not await asyncio.to_thread(verify_password, DEMO_USER_PASSWORD, password_hash):
+            warn()
+            return
+        valid, challenge = await totp_service.start_local_login(db, password_hash)
+        if not valid:
+            warn()
+            return
+        if challenge is not None:
+            digest = totp_policy.challenge_digest(challenge)
+            try:
+                async with db.begin_nested():
+                    stored = await db.scalar(
+                        text("SELECT secret FROM public.lock_totp_login(:digest, :key)"),
+                        {"digest": digest, "key": key},
+                    )
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) != "39000":
+                    raise
+                stored = None
+            await db.execute(text("SELECT public.cancel_totp_challenge(:digest)"), {"digest": digest})
+            if stored != secret:
+                warn()
+            return
+        token = await create_user_session(db, user_id)
+        session_id = UUID(decode_access_token_claims(token)["jti"])
+        started = await db.scalar(
+            text("SELECT public.start_account_totp_setup(:session, :hash, :secret, :key, :ttl)"),
+            {"session": session_id, "hash": password_hash, "secret": secret, "key": key,
+             "ttl": totp_policy.SETUP_TTL_SECONDS},
+        )
+        if started is None:
+            raise RuntimeError(f"No se pudo iniciar la configuración del factor demo: {account}")
+    period = totp_policy.INTERVAL_SECONDS
+    totp = pyotp.TOTP(secret, interval=period)
+    step = int(datetime.now(timezone.utc).timestamp()) // period
+    try:
+        await totp_service.confirm_setup(db, user_id, session_id, totp.generate_otp(step - int(previous_step)))
+    except totp_service.TotpInvalid:
+        next_step = int(datetime.now(timezone.utc).timestamp()) // period
+        if not previous_step or next_step <= step:
+            raise
+        await totp_service.confirm_setup(db, user_id, session_id, totp.generate_otp(next_step - 1))
 
 
 async def _ensure_demo_organization(db: AsyncSession, user_id: UUID) -> UUID:
@@ -1469,7 +1540,10 @@ async def seed_demo() -> dict[str, Any]:
         async with db.begin():
             user_id = await _ensure_demo_user(db)
             organization_id = await _ensure_demo_organization(db, user_id)
-            await _ensure_demo_approver(db, organization_id, user_id)
+            approver_id = await _ensure_demo_approver(db, organization_id, user_id)
+
+        await _ensure_demo_totp(db, user_id, DEMO_USER_EMAIL)
+        await _ensure_demo_totp(db, approver_id, DEMO_APPROVER_EMAIL)
 
         async with db.begin():
             state = await _ensure_structure(

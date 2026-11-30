@@ -3,6 +3,8 @@ import { securityHeaders } from './app/utils/securityHeaders';
 export default defineNuxtConfig({
   routeRules: {
     '/**': { headers: securityHeaders(process.env.NODE_ENV === 'production') },
+    '/auth/totp': { headers: { 'cache-control': 'no-store' } },
+    '/account/totp': { headers: { 'cache-control': 'no-store' } },
   },
   compatibilityDate: '2025-07-15',
   devtools: { enabled: process.env.NODE_ENV !== 'production' },

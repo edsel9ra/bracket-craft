@@ -3,18 +3,23 @@ import Button from '~/components/ui/Button.vue';
 import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
-import { safeInternalRedirect } from '~/utils/navigation';
+import { currentPasswordError, newPasswordError } from '~/utils/passwordRecovery';
+import { totpDestination } from '~/utils/totp';
 
 const auth = useAuthStore();
 const route = useRoute();
-const { request } = useApi();
+const loginLanding = useLoginLanding();
 const { t } = useI18n();
 const isRegister = ref(route.query.mode === 'register');
 const email = ref('');
 const password = ref('');
 const formTouched = ref(false);
 const emailError = computed(() => formTouched.value && !email.value.trim() ? t('validation.required') : (formTouched.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim()) ? t('validation.email') : null));
-const passwordError = computed(() => formTouched.value && !password.value ? t('validation.required') : (formTouched.value && isRegister.value && password.value.length < 8 ? t('validation.minLength', { min: 8 }) : null));
+const passwordError = computed(() => {
+  if (!formTouched.value) return null;
+  const invalid = isRegister.value ? newPasswordError(password.value) : currentPasswordError(password.value);
+  return invalid ? t(invalid.key, 'params' in invalid ? invalid.params : undefined) : null;
+});
 const fullName = ref('');
 const organizationName = ref('');
 const organizationSlug = ref('');
@@ -40,11 +45,7 @@ const queryError = computed(() => {
  * su destino por defecto (`/organization` sin organización, `/workspace` con
  * ella) en vez de forzar `/workspace`.
  */
-const googleRedirect = computed(() => {
-  const raw = route.query.redirect;
-  if (typeof raw !== 'string' || !raw) return null;
-  return safeInternalRedirect(raw, '') || null;
-});
+const requestedDestination = computed(() => totpDestination(route.query.redirect));
 
 // Spec 039: tras recuperar la contraseña se vuelve aquí con un aviso fijo.
 const passwordResetNotice = computed(() => route.query.notice === 'password-reset');
@@ -76,16 +77,12 @@ useHead(() => ({
   title: isRegister.value ? `${t('auth.newOrganization')} | Bracket Craft` : `${t('common.login')} | Bracket Craft`,
 }));
 
-const redirectPath = computed(() => {
-  return safeInternalRedirect(route.query.redirect, '/workspace');
-});
-
 async function startGoogle() {
   if (googlePending.value) return;
   googlePending.value = true;
   googleError.value = null;
   try {
-    const authorizationUrl = await auth.startGoogleAuthorization('login', googleRedirect.value);
+    const authorizationUrl = await auth.startGoogleAuthorization('login', requestedDestination.value || null);
     window.location.assign(authorizationUrl);
   } catch (cause) {
     googleError.value = t(googleErrorKey(failureCode(cause)));
@@ -106,22 +103,21 @@ async function submit() {
         organization_slug: normalizeOrganizationSlug(organizationSlug.value),
       });
     } else {
-      await auth.login(email.value, password.value);
+      const result = await auth.login(email.value, password.value);
+      if ('next' in result) {
+        password.value = '';
+        const redirect = requestedDestination.value;
+        await navigateTo({ path: '/auth/totp', query: redirect ? { redirect } : {} });
+        return;
+      }
     }
   } catch {
     return;
   }
 
-  if (auth.organizationId || redirectPath.value.startsWith('/invitations/')) {
-    await navigateTo(redirectPath.value);
-  } else {
-    try {
-      await request('/platform/users?limit=1');
-      await navigateTo('/admin');
-    } catch {
-      auth.error = t('auth.noActiveOrganization');
-    }
-  }
+  const landing = await loginLanding(requestedDestination.value);
+  if (landing) await navigateTo(landing);
+  else auth.error = t('auth.noActiveOrganization');
 }
 </script>
 
@@ -227,6 +223,9 @@ async function submit() {
          </Button>
          <Button v-if="needsOrganization" as="NuxtLink" variant="secondary" to="/account/email" class="button-secondary auth-secondary-action">
             {{ t('emailVerification.title') }}
+         </Button>
+         <Button v-if="needsOrganization" as="NuxtLink" variant="secondary" to="/account/totp" class="button-secondary auth-secondary-action">
+            {{ t('totp.account') }}
          </Button>
          <Button variant="secondary" class="button-secondary auth-secondary-action mode-toggle" type="button" @click="isRegister = !isRegister; auth.error = null">
             {{ isRegister ? t('auth.haveAccount') : t('auth.createNewAccount') }}

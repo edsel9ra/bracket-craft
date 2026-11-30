@@ -34,12 +34,13 @@ class RateLimiter:
     async def eval(self, script, nkeys, *args):
         del script
         assert nkeys in (1, 2)
-        assert args[nkeys:] == ("60", *("5",) * nkeys)
+        limit = get_settings().auth_totp_rate_limit
+        assert args[nkeys:] == ("60", *(str(limit),) * nkeys)
         self.key_count = nkeys
         self.calls += 1
         if self.unavailable:
             raise RedisConnectionError("fixture unavailable")
-        return int(self.calls > 5)
+        return int(self.calls > limit)
 
 
 @pytest.fixture
@@ -118,15 +119,16 @@ async def test_password_setup_counts_toward_shared_rate_limit_before_hashing(acc
     client, _, limiter = account
     verify = Mock(return_value=False)
     monkeypatch.setattr(totp_service, "verify_password", verify)
-    for _ in range(5):
+    limit = get_settings().auth_totp_rate_limit
+    for _ in range(limit):
         assert (await client.post(f"{PATH}/setup", json=FIRST)).status_code == 401
     limited = await client.post(f"{PATH}/setup", json=FIRST)
     assert limited.status_code == 429 and limited.headers["Retry-After"] == "60"
     assert limiter.key_count == 2
-    assert verify.call_count == 5
+    assert verify.call_count == limit
     limiter.unavailable = True
     assert (await client.post(f"{PATH}/setup", json=FIRST)).status_code == 503
-    assert verify.call_count == 5
+    assert verify.call_count == limit
 
 
 async def test_setup_cancel_expiry_and_rate_limit_fail_closed(account):
@@ -143,7 +145,7 @@ async def test_setup_cancel_expiry_and_rate_limit_fail_closed(account):
                                        expires_at = now() - interval '1 minute'
     """)
     assert not (await client.get(f"{PATH}/status")).json()["setup_pending"]
-    for _ in range(3):
+    for _ in range(get_settings().auth_totp_rate_limit - 2):
         response = await client.post(f"{PATH}/setup/confirm", json={"code": "invalid"})
         assert response.status_code == 401 and response.json()["code"] == "TOTP_INVALID"
     response = await client.post(f"{PATH}/setup/confirm", json={"code": "invalid"})

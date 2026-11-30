@@ -113,7 +113,7 @@ async def test_google_login_challenges_both_account_types_and_defers_revocation(
     )
     assert verified.status_code == 200
     assert verified.json()["user_id"] == user
-    assert verified.json()["return_destination"] == (destination if destination.startswith("/workspace") else "/organization")
+    assert verified.json()["return_destination"] == (destination if destination.startswith("/workspace") else None)
     assert get_settings().auth_cookie_name in verified.cookies
     assert await db.fetchval("SELECT revoked_at FROM user_sessions WHERE id = $1", SESSION_A) is not None
     assert await db.fetchval("SELECT revoked_at FROM user_sessions WHERE id = $1", SESSION_B) is None
@@ -174,3 +174,15 @@ async def test_google_reauth_is_same_identity_and_one_use_for_setup(oauth):
     )
     assert confirmation.status_code == 200
     assert await db.fetchval("SELECT email_verified_at FROM users WHERE id = $1", LOCAL) is None
+
+
+async def test_google_reauth_preserves_only_safe_enrollment_destinations(oauth):
+    client, _, _ = oauth
+    session(client)
+    path = f"{TOTP}/reauth/google/start"
+    response = await callback(
+        client, await start(client, path + "?redirect=%2Fadmin%2Fusers%3Fpage%3D2%23active"), "fixture-local",
+    )
+    assert response.headers["Location"] == "http://localhost:3000/account/totp?redirect=%2Fadmin%2Fusers%3Fpage%3D2%23active"
+    denied = await callback(client, await start(client, path + "?redirect=%2F%2Fevil.test"), "fixture-google")
+    assert denied.headers["Location"] == "http://localhost:3000/account/totp?error=GOOGLE_IDENTITY_INVALID"

@@ -51,11 +51,16 @@ export function emailError(value: string): ValidationMessage | null {
   return EMAIL.test(trimmed) ? null : { key: 'validation.email' };
 }
 
-export function newPasswordError(value: string): ValidationMessage | null {
+export function currentPasswordError(value: string): ValidationMessage | null {
   if (!value) return { key: 'validation.required' };
-  const length = [...value].length;
-  if (length < PASSWORD_MIN_LENGTH) return { key: 'validation.minLength', params: { min: PASSWORD_MIN_LENGTH } };
-  if (length > PASSWORD_MAX_LENGTH) return { key: 'validation.maxLength', params: { max: PASSWORD_MAX_LENGTH } };
+  if ([...value].length > PASSWORD_MAX_LENGTH) return { key: 'validation.maxLength', params: { max: PASSWORD_MAX_LENGTH } };
+  return null;
+}
+
+export function newPasswordError(value: string): ValidationMessage | null {
+  const invalid = currentPasswordError(value);
+  if (invalid) return invalid;
+  if ([...value].length < PASSWORD_MIN_LENGTH) return { key: 'validation.minLength', params: { min: PASSWORD_MIN_LENGTH } };
   return null;
 }
 

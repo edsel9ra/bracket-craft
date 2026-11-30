@@ -33,7 +33,7 @@ RECOVERED_API_VARIABLES = (
 )
 
 #: Variables que solo existían en la composición y ahora están documentadas.
-DOCUMENTED_RATE_LIMITS = ("AUTH_LOGIN_RATE_LIMIT", "AUTH_REGISTER_RATE_LIMIT")
+DOCUMENTED_RATE_LIMITS = ("AUTH_LOGIN_RATE_LIMIT", "AUTH_REGISTER_RATE_LIMIT", "AUTH_TOTP_RATE_LIMIT")
 
 #: Variables del flujo de Google que deben llegar solo a la API y estar
 #: documentadas en ``.env.example`` (spec 013, T6).

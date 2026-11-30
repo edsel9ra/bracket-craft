@@ -11,8 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import DEVELOPMENT_ENVS, get_settings
 from app.core.database import set_rls_context
+from app.core.development_credentials import DEVELOPMENT_TOTP_SEED
 from app.core.security import create_user_session, verify_password
 from app.core.totp import TotpRequired
 from app.modules.identity.google_claims import validate_return_destination
@@ -37,6 +38,12 @@ def _encryption_key() -> str:
     if key is None:
         raise unavailable()
     return key.get_secret_value()
+
+
+def _accepted_totp_step(secret: str, code: str, last_step: int | None) -> int | None:
+    if secret == DEVELOPMENT_TOTP_SEED and get_settings().app_env.lower().strip() not in DEVELOPMENT_ENVS:
+        return None
+    return policy.matching_step(secret, code, datetime.now(timezone.utc), last_step)
 
 
 @asynccontextmanager
@@ -98,7 +105,7 @@ async def confirm_setup(
         )).scalar_one()
         if secret is None:
             raise TotpInvalid()
-        step = policy.matching_step(secret, code, datetime.now(timezone.utc), None)
+        step = _accepted_totp_step(secret, code, None)
         if step is None:
             raise TotpInvalid()
         codes = policy.generate_recovery_codes()
@@ -185,7 +192,7 @@ def _proof_params(proof: SecondFactorProof, factor) -> tuple[int | None, str | N
     code = proof.code.get_secret_value()
     if isinstance(proof, RecoveryProof):
         return None, policy.recovery_code_digest(code)
-    step = policy.matching_step(factor["secret"], code, datetime.now(timezone.utc), factor["last_step"])
+    step = _accepted_totp_step(factor["secret"], code, factor["last_step"])
     if step is None:
         raise TotpInvalid()
     return step, None
@@ -211,11 +218,7 @@ async def verify_login(
         organizations = (await db.execute(text("SELECT id, name FROM list_user_organizations()"))).mappings().all()
         ordered = ordered_organizations(organizations)
         organization_id = str(ordered[0]["id"]) if ordered else None
-        destination = None
-        if factor["google_login"]:
-            destination = validate_return_destination(factor["return_destination"]) or (
-                "/workspace" if organization_id else "/organization"
-            )
+        destination = validate_return_destination(factor["return_destination"]) if factor["google_login"] else None
         access_token = await create_user_session(db, user_id)
     return ChallengeSession(
         user_id=str(user_id), organization_id=organization_id, return_destination=destination,

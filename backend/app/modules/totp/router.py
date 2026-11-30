@@ -51,14 +51,21 @@ async def challenge_status(request: Request, db: AsyncSession = Depends(get_db))
     raise service.TotpInvalid()
 
 
+async def _limit_totp(request: Request, user_id: UUID | None = None) -> None:
+    await enforce_rate_limit(
+        request, "totp", get_settings().auth_totp_rate_limit, 60,
+        account_identifier=str(user_id) if user_id is not None else None,
+    )
+
+
 async def _limited_login_attempt(db: AsyncSession, request: Request) -> tuple[UUID, str]:
     digest = _challenge_digest(request)
     try:
         user_id = await service.login_target(db, digest)
     except HTTPException:
-        await enforce_rate_limit(request, "totp", 5, 60)
+        await _limit_totp(request)
         raise
-    await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(user_id) if user_id else None)
+    await _limit_totp(request, user_id)
     if user_id is None or digest is None:
         raise service.TotpInvalid()
     return user_id, digest
@@ -114,7 +121,7 @@ async def start_setup(
 ) -> SetupMaterial:
     password = payload.first.password.get_secret_value() if isinstance(payload.first, PasswordProof) else None
     if password is not None:
-        await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(user_id))
+        await _limit_totp(request, user_id)
     return await service.start_setup(db, user_id, session_id, password)
 
 
@@ -124,12 +131,12 @@ async def _limited_session(
     try:
         user_id = await get_current_user_id(request, credentials, db)
     except HTTPException:
-        await enforce_rate_limit(request, "totp", 5, 60)
+        await _limit_totp(request)
         raise service.TotpInvalid() from None
     except SQLAlchemyError:
-        await enforce_rate_limit(request, "totp", 5, 60)
+        await _limit_totp(request)
         raise service.unavailable() from None
-    await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(user_id))
+    await _limit_totp(request, user_id)
     return user_id, await get_session_id(request, credentials)
 
 
@@ -192,11 +199,11 @@ async def confirm_setup(
     try:
         replacement_user = await service.replacement_target(db, digest)
     except HTTPException:
-        await enforce_rate_limit(request, "totp", 5, 60)
+        await _limit_totp(request)
         raise
     code = payload.code.get_secret_value()
     if replacement_user is not None:
-        await enforce_rate_limit(request, "totp", 5, 60, account_identifier=str(replacement_user))
+        await _limit_totp(request, replacement_user)
         codes = await service.confirm_setup(db, replacement_user, None, code, digest=digest)
         _clear_revoked_cookie(request, response, replacement_user)
     else:

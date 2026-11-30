@@ -1164,6 +1164,8 @@ async def test_seed_demo_still_closes_and_confirms_matches(
     demo rows behind and make later runs depend on them (RF-018 / RNF-008).
     """
 
+    monkeypatch.setenv("TOTP_SECRET_KEY", "test-fixture-only-" * 3)
+    get_settings.cache_clear()
     main_connection = await _connect(database_admin_url)
     try:
         demo_rows_before = await _count_demo_rows(main_connection)
@@ -1281,6 +1283,7 @@ async def test_seed_demo_still_closes_and_confirms_matches(
         if seed_engine is not None:
             await seed_engine.dispose()
         await _drop_database(database_admin_url, database)
+        get_settings.cache_clear()
 
     main_connection = await _connect(database_admin_url)
     try:
