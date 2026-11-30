@@ -38,6 +38,10 @@ class ExportConfirmation(BaseModel):
     totp_code: SecretStr | None = None
 
 
+class ErasureConfirmation(ExportConfirmation):
+    confirmation: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class SetGooglePassword(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmed: Literal[True]
@@ -179,6 +183,46 @@ async def download_account(
         if document is None:
             raise case_not_found()
     return _download(json.dumps(document, ensure_ascii=False).encode(), "json")
+
+
+@router.get("/account/requests/{case}/erasure-preview")
+async def preview_account_erasure(
+    case: UUID, response: Response, user: UUID = Depends(get_current_user_id),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> dict:
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        preview = await db.scalar(text("SELECT public.privacy_preview_erasure(:session, :case)"),
+                                  {"session": session, "case": case})
+        if preview is None:
+            raise case_not_found()
+    response.headers.update(PRIVATE)
+    return preview
+
+
+@router.post("/account/requests/{case}/erase", status_code=204)
+async def erase_account(
+    case: UUID, payload: ErasureConfirmation, request: Request, user: UUID = Depends(get_current_user_id),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    await _limit_proof(request, user)
+    password_hash = (
+        await totp_service._verified_password_hash(db, user, payload.password.get_secret_value())
+        if payload.password is not None else None
+    )
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        if not await db.scalar(text("SELECT public.privacy_lock_erasure(:session)"), {"session": session}):
+            raise case_not_found()
+        step = await _totp_step(db, session, payload.totp_code)
+        erased = await db.scalar(text("SELECT public.privacy_erase_account(:session, :case, :preview, :hash, :step)"), {
+            "session": session, "case": case, "preview": payload.confirmation, "hash": password_hash, "step": step,
+        })
+        if not erased:
+            raise HTTPException(409, "No se pudo confirmar el borrado; revisa el expediente", headers=PRIVATE)
+    response = Response(status_code=204, headers=PRIVATE)
+    clear_auth_cookie(response)
+    return response
 
 
 @router.post("/account/google/password", status_code=204)
