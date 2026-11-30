@@ -26,7 +26,7 @@ TOTP = f"{AUTH}/totp"
 
 @pytest.fixture
 async def oauth(database_admin_url, monkeypatch):
-    async with throwaway_database(database_admin_url, last=72) as db:
+    async with throwaway_database(database_admin_url, last=73) as db:
         await db.execute(SEED_SQL)
         for subject, user in (("fixture-local", LOCAL), ("fixture-google", GOOGLE)):
             await db.execute(
@@ -85,6 +85,28 @@ async def start(client, path, payload=None):
 
 async def callback(client, state, subject):
     return await client.get(f"{AUTH}/google/callback", params={"code": subject, "state": state})
+
+
+async def test_privacy_reauth_uses_the_original_live_session_without_a_strict_cookie(oauth):
+    client, db, _ = oauth
+    await db.execute("UPDATE user_sessions SET user_id = $1 WHERE id = $2", GOOGLE, SESSION_A)
+    auth_cookie = get_settings().auth_cookie_name
+    client.cookies.set(auth_cookie, create_access_token(UUID(GOOGLE), UUID(SESSION_A)))
+    path = f"{AUTH}/google/privacy/start?purpose=set_password"
+
+    state = await start(client, path)
+    session(client, SESSION_B)
+    wrong = await callback(client, state, "fixture-google")
+    assert "GOOGLE_IDENTITY_INVALID" in wrong.headers["Location"]
+
+    client.cookies.set(auth_cookie, create_access_token(UUID(GOOGLE), UUID(SESSION_A)))
+    state = await start(client, path)
+    client.cookies.delete(auth_cookie)
+    result = await callback(client, state, "fixture-google")
+    assert result.headers["Location"] == "http://localhost:3000/account/privacy?notice=GOOGLE_PRIVACY_VERIFIED"
+    assert auth_cookie not in result.cookies
+    assert await db.fetchval("SELECT purpose FROM privacy_google_proofs WHERE session_id = $1", SESSION_A) == "set_password"
+    assert "GOOGLE_STATE_INVALID" in (await callback(client, state, "fixture-google")).headers["Location"]
 
 
 @pytest.mark.parametrize(("user", "subject", "destination"), [

@@ -621,15 +621,18 @@ async def google_callback(
         )
 
     if attempt.flow == "privacy_reauth":
-        if (presented_session is None or str(presented_session) != attempt.session_id
-                or session_user_id is None or str(session_user_id) != attempt.user_id):
+        try:
+            user_id, session_id = UUID(attempt.user_id), UUID(attempt.session_id)
+        except (AttributeError, TypeError, ValueError):
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        if presented_session is not None and (presented_session != session_id or session_user_id != user_id):
             return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
         try:
             async with db.begin():
-                await set_rls_context(db, None, session_user_id)
+                await set_rls_context(db, None, user_id)
                 valid = await db.scalar(
                     text("SELECT public.privacy_record_google_proof(:session, :subject, :purpose)"),
-                    {"session": presented_session, "subject": identity.subject, "purpose": attempt.destination},
+                    {"session": session_id, "subject": identity.subject, "purpose": attempt.destination},
                 )
         except SQLAlchemyError:
             return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
