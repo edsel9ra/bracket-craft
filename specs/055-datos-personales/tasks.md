@@ -14,9 +14,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
   - Rojo → verde: no hay gestión privada de la solicitud o se acepta prueba ajena, vieja o reutilizada → cuenta sin organización, dos tenants, acreditación y permisos vigentes, descarga del jugador sin cuenta con sesión acotada; prueba reciente consume el factor sin alterar la 054.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_authorization.py tests/test_totp_role_gates.py` en backend.
   - Evidencia: `2 failed` (funciones de apertura ausentes) → `16 passed` con 073 y guardas TOTP. La confirmación local de exportación verifica y consume la prueba en una sola operación, sin conservar una prueba reutilizable; las operaciones de Google, exportación material y borrado corresponden a T3–T6.
-- [ ] **T3. Establecer la contraseña local y desvincular Google sin perder acceso.** RF-003, RF-011–RF-014; RNF-001–RNF-002.
+- [x] **T3. Establecer la contraseña local y desvincular Google sin perder acceso.** RF-003, RF-011–RF-014; RNF-001–RNF-002.
   - Rojo → verde: falta la desvinculación o acepta otra identidad o solo-Google sin contraseña comprobada → prueba Google de propósito específico, verificación local, revocación atómica y sin reasociación por correo.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_google.py tests/test_google_accounts_db.py tests/test_migration_062.py tests/test_totp_google.py tests/test_email_verification_db.py` en backend.
+  - Evidencia: `1 failed` (desvinculación ausente) → `157 passed` con regresiones Google, 039, 053, 054 y autorización F19. El callback de vinculación revalida en la transacción la misma sesión que inició el intento, de modo que uno anterior no pueda volver a asociar la identidad después de revocarla.
 - [ ] **T4. Exportar JSON privado de cuenta y jugador.** RF-004–RF-006, RF-014; RNF-001–RNF-002.
   - Rojo → verde: falta copia autorizada o se filtran datos ajenos/secretos → campos cerrados, archivos autorizados, JSON sin archivos cuando proceda, caducidad, rechazo al perder permiso y descargas no cacheables.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_export.py` en backend con almacenamiento aislado o simulado; probar archivo ausente e indisponibilidad sin publicar una copia.

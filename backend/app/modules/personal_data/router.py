@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import secrets
 from typing import Literal
@@ -12,7 +13,7 @@ from app.core.config import get_settings
 from app.core.database import get_db, set_rls_context
 from app.core.email import send_notification_email
 from app.core.rate_limit import enforce_rate_limit
-from app.core.security import get_current_user_id, get_session_id
+from app.core.security import clear_auth_cookie, get_current_user_id, get_session_id, hash_password
 from app.core.tenancy import AuthContext, get_auth_context
 from app.modules.totp import service as totp_service
 
@@ -27,6 +28,20 @@ class AccountRequest(BaseModel):
 
 
 class ExportConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmed: Literal[True]
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=128)
+    totp_code: SecretStr | None = None
+
+
+class SetGooglePassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirmed: Literal[True]
+    new_password: SecretStr = Field(min_length=8, max_length=128)
+    totp_code: SecretStr | None = None
+
+
+class UnlinkGoogle(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmed: Literal[True]
     password: SecretStr = Field(min_length=1, max_length=128)
@@ -64,6 +79,25 @@ def case_not_found() -> HTTPException:
     return HTTPException(404, "Expediente no disponible", headers=PRIVATE)
 
 
+async def _limit_proof(request: Request, user: UUID) -> None:
+    await enforce_rate_limit(request, "totp", get_settings().auth_totp_rate_limit, 60, account_identifier=str(user))
+
+
+async def _totp_step(db: AsyncSession, session: UUID, code: SecretStr | None) -> int | None:
+    if code is None:
+        return None
+    factor = (await db.execute(
+        text("SELECT * FROM public.lock_account_totp_factor(:session, :key)"),
+        {"session": session, "key": totp_service._encryption_key()},
+    )).mappings().one_or_none()
+    if factor is None:
+        return None
+    step = totp_service._accepted_totp_step(factor["secret"], code.get_secret_value(), factor["last_step"])
+    if step is None:
+        raise totp_service.TotpInvalid()
+    return step
+
+
 @router.post("/account/requests", status_code=201)
 async def open_account(
     payload: AccountRequest, response: Response, user: UUID = Depends(get_current_user_id),
@@ -84,20 +118,14 @@ async def confirm_export(
     case: UUID, payload: ExportConfirmation, request: Request, user: UUID = Depends(get_current_user_id),
     session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await enforce_rate_limit(request, "totp", get_settings().auth_totp_rate_limit, 60, account_identifier=str(user))
-    password_hash = await totp_service._verified_password_hash(db, user, payload.password.get_secret_value())
+    await _limit_proof(request, user)
+    password_hash = (
+        await totp_service._verified_password_hash(db, user, payload.password.get_secret_value())
+        if payload.password is not None else None
+    )
     async with db.begin():
         await set_rls_context(db, None, user)
-        step = None
-        if payload.totp_code is not None:
-            factor = (await db.execute(
-                text("SELECT * FROM public.lock_account_totp_factor(:session, :key)"),
-                {"session": session, "key": totp_service._encryption_key()},
-            )).mappings().one_or_none()
-            if factor is not None:
-                step = totp_service._accepted_totp_step(
-                    factor["secret"], payload.totp_code.get_secret_value(), factor["last_step"],
-                )
+        step = await _totp_step(db, session, payload.totp_code)
         valid = await db.scalar(
             text("SELECT public.privacy_confirm_account(:session, :case, 'export', :hash, :step)"),
             {"session": session, "case": case, "hash": password_hash, "step": step},
@@ -105,6 +133,40 @@ async def confirm_export(
         if not valid:
             raise case_not_found()
     return Response(status_code=204, headers=PRIVATE)
+
+
+@router.post("/account/google/password", status_code=204)
+async def set_google_password(
+    payload: SetGooglePassword, request: Request, user: UUID = Depends(get_current_user_id),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    await _limit_proof(request, user)
+    password_hash = await asyncio.to_thread(hash_password, payload.new_password.get_secret_value())
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        step = await _totp_step(db, session, payload.totp_code)
+        if not await db.scalar(text("SELECT public.privacy_set_google_password(:session, :hash, :step)"),
+                               {"session": session, "hash": password_hash, "step": step}):
+            raise totp_service.TotpInvalid()
+    return Response(status_code=204, headers=PRIVATE)
+
+
+@router.post("/account/google/unlink", status_code=204)
+async def unlink_google(
+    payload: UnlinkGoogle, request: Request, user: UUID = Depends(get_current_user_id),
+    session: UUID = Depends(get_session_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    await _limit_proof(request, user)
+    password_hash = await totp_service._verified_password_hash(db, user, payload.password.get_secret_value())
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        step = await _totp_step(db, session, payload.totp_code)
+        if not await db.scalar(text("SELECT public.privacy_unlink_google(:session, :hash, :step)"),
+                               {"session": session, "hash": password_hash, "step": step}):
+            raise totp_service.TotpInvalid()
+    response = Response(status_code=204, headers=PRIVATE)
+    clear_auth_cookie(response)
+    return response
 
 
 @router.post("/player/requests", status_code=201)

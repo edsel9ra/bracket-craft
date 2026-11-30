@@ -101,12 +101,11 @@ RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, 
 DECLARE
     v_user UUID := public.lock_account_totp_session(p_session);
     v_now TIMESTAMPTZ := clock_timestamp();
-    v_active BOOLEAN;
-    v_required BOOLEAN;
 BEGIN
-    IF v_user IS NULL OR p_purpose IS DISTINCT FROM 'export' OR p_hash IS NULL OR NOT EXISTS (
-        SELECT 1 FROM public.users WHERE id = v_user AND password_hash = p_hash
-    ) THEN
+    IF v_user IS NULL OR p_purpose IS DISTINCT FROM 'export' OR
+       (CASE WHEN p_hash IS NULL THEN NOT public.privacy_google_proof_valid(v_user, p_session, 'export')
+            ELSE NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_user AND password_hash = p_hash)
+       END) THEN
         RETURN FALSE;
     END IF;
     PERFORM 1 FROM public.account_privacy_requests
@@ -115,12 +114,11 @@ BEGIN
     IF NOT FOUND THEN
         RETURN FALSE;
     END IF;
-    SELECT s.active, s.required INTO v_active, v_required FROM public.account_totp_status(p_session) s;
-    IF NOT FOUND OR (v_required AND NOT v_active) THEN
+    IF NOT public.privacy_accept_totp(v_user, p_session, p_step) THEN
         RETURN FALSE;
     END IF;
-    IF v_active AND NOT public.consume_totp_proof(v_user, p_step, NULL, v_now) THEN
-        RETURN FALSE;
+    IF p_hash IS NULL THEN
+        DELETE FROM public.privacy_google_proofs WHERE session_id = p_session AND purpose = 'export';
     END IF;
     UPDATE public.account_privacy_requests SET status = 'authorized', expires_at = v_now + INTERVAL '24 hours'
     WHERE id = p_case;
@@ -222,3 +220,119 @@ GRANT EXECUTE ON FUNCTION public.privacy_open_account(UUID, TEXT),
     public.privacy_confirm_account(UUID, UUID, TEXT, TEXT, BIGINT),
     public.privacy_open_player(UUID, UUID, UUID, TEXT, TEXT, TEXT, BOOLEAN, BOOLEAN, TEXT),
     public.privacy_redeem_player(UUID, TEXT, TEXT), public.privacy_player_delivery_valid(UUID, TEXT) TO bracket_app;
+
+CREATE TABLE public.privacy_google_proofs (
+    session_id UUID NOT NULL REFERENCES public.user_sessions(id) ON DELETE CASCADE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('set_password', 'export', 'erasure')),
+    identity_id UUID NOT NULL REFERENCES public.auth_identities(id) ON DELETE CASCADE,
+    password_generation BIGINT NOT NULL,
+    totp_generation BIGINT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (session_id, purpose)
+);
+CREATE INDEX idx_privacy_google_proofs_identity ON public.privacy_google_proofs (identity_id);
+ALTER TABLE public.privacy_google_proofs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.privacy_google_proofs FROM PUBLIC, bracket_app;
+
+CREATE FUNCTION public.privacy_record_google_proof(p_session UUID, p_subject TEXT, p_purpose TEXT)
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    IF v_user IS NULL OR p_purpose IS NULL OR p_purpose NOT IN ('set_password', 'export', 'erasure') THEN
+        RETURN FALSE;
+    END IF;
+    INSERT INTO public.privacy_google_proofs
+        (session_id, purpose, identity_id, password_generation, totp_generation, expires_at)
+    SELECT p_session, p_purpose, i.id, u.password_generation, u.totp_generation,
+           clock_timestamp() + INTERVAL '5 minutes'
+    FROM public.users u
+    JOIN public.auth_identities i ON i.user_id = u.id AND i.provider = 'google'
+    WHERE u.id = v_user AND i.provider_subject = p_subject
+    ON CONFLICT (session_id, purpose) DO UPDATE SET
+        identity_id = EXCLUDED.identity_id, password_generation = EXCLUDED.password_generation,
+        totp_generation = EXCLUDED.totp_generation, expires_at = EXCLUDED.expires_at;
+    RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_google_proof_valid(p_user UUID, p_session UUID, p_purpose TEXT)
+RETURNS BOOLEAN LANGUAGE SQL STABLE SET search_path = pg_catalog, public AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.privacy_google_proofs p
+        JOIN public.auth_identities i ON i.id = p.identity_id AND i.provider = 'google'
+        JOIN public.users u ON u.id = i.user_id
+        WHERE p.session_id = p_session AND p.purpose = p_purpose AND u.id = p_user
+          AND p.password_generation = u.password_generation AND p.totp_generation = u.totp_generation
+          AND p.expires_at > statement_timestamp()
+    );
+$$;
+
+CREATE FUNCTION public.privacy_accept_totp(p_user UUID, p_session UUID, p_step BIGINT)
+RETURNS BOOLEAN LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_active BOOLEAN;
+    v_required BOOLEAN;
+BEGIN
+    SELECT s.active, s.required INTO v_active, v_required FROM public.account_totp_status(p_session) s;
+    IF NOT FOUND OR (v_required AND NOT v_active) THEN
+        RETURN FALSE;
+    END IF;
+    RETURN NOT v_active OR public.consume_totp_proof(p_user, p_step, NULL, clock_timestamp());
+END;
+$$;
+
+CREATE FUNCTION public.privacy_set_google_password(p_session UUID, p_hash TEXT, p_step BIGINT)
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    IF v_user IS NULL OR p_hash IS NULL OR p_hash NOT LIKE '$argon2id$%'
+       OR NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_user AND password_hash IS NULL)
+       OR NOT public.privacy_google_proof_valid(v_user, p_session, 'set_password') THEN
+        RETURN FALSE;
+    END IF;
+    IF NOT public.privacy_accept_totp(v_user, p_session, p_step) THEN
+        RETURN FALSE;
+    END IF;
+    UPDATE public.users SET password_hash = p_hash, password_generation = password_generation + 1
+    WHERE id = v_user;
+    DELETE FROM public.privacy_google_proofs WHERE session_id = p_session AND purpose = 'set_password';
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'password_changed');
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_unlink_google(p_session UUID, p_hash TEXT, p_step BIGINT)
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    IF v_user IS NULL OR p_hash IS NULL
+       OR NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_user AND password_hash = p_hash)
+       OR NOT EXISTS (SELECT 1 FROM public.auth_identities WHERE user_id = v_user AND provider = 'google') THEN
+        RETURN FALSE;
+    END IF;
+    IF NOT public.privacy_accept_totp(v_user, p_session, p_step) THEN
+        RETURN FALSE;
+    END IF;
+    DELETE FROM public.auth_identities WHERE user_id = v_user AND provider = 'google';
+    PERFORM public.invalidate_totp_access(v_user, clock_timestamp());
+    INSERT INTO public.account_security_events (user_id, event_type) VALUES (v_user, 'google_unlinked');
+    RETURN TRUE;
+END;
+$$;
+
+CREATE FUNCTION public.privacy_lock_google_link(p_session UUID)
+RETURNS BOOLEAN LANGUAGE SQL SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT public.lock_account_totp_session(p_session) IS NOT NULL;
+$$;
+
+REVOKE ALL ON FUNCTION public.privacy_google_proof_valid(UUID, UUID, TEXT),
+    public.privacy_accept_totp(UUID, UUID, BIGINT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.privacy_record_google_proof(UUID, TEXT, TEXT),
+    public.privacy_set_google_password(UUID, TEXT, BIGINT), public.privacy_unlink_google(UUID, TEXT, BIGINT),
+    public.privacy_lock_google_link(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.privacy_record_google_proof(UUID, TEXT, TEXT),
+    public.privacy_set_google_password(UUID, TEXT, BIGINT), public.privacy_unlink_google(UUID, TEXT, BIGINT),
+    public.privacy_lock_google_link(UUID) TO bracket_app;

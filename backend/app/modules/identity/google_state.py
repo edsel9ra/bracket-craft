@@ -34,7 +34,7 @@ ATTEMPT_TTL_SECONDS = 600
 # ``secrets.token_urlsafe(48)`` produce 64 caracteres URL-safe sin relleno.
 STATE_BYTES = 48
 
-_FLOWS = frozenset({"login", "link", "totp_reauth"})
+_FLOWS = frozenset({"login", "link", "totp_reauth", "privacy_reauth"})
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class GoogleAttempt:
     registro con el estado).
     """
 
-    flow: Literal["login", "link", "totp_reauth"]
+    flow: Literal["login", "link", "totp_reauth", "privacy_reauth"]
     destination: str | None
     user_id: str | None
     expires_at: datetime
@@ -124,8 +124,10 @@ def _attempt_from_record(payload: object) -> GoogleAttempt:
         raise ValueError("El registro del intento tiene un usuario inválido.")
     if not isinstance(expires_at, str):
         raise ValueError("El registro del intento no tiene caducidad.")
-    if flow == "totp_reauth" and (user_id is None or not isinstance(session_id, str)):
+    if flow in {"totp_reauth", "privacy_reauth"} and (user_id is None or not isinstance(session_id, str)):
         raise ValueError("El intento no está ligado a una sesión.")
+    if flow == "privacy_reauth" and destination not in {"set_password", "export", "erasure"}:
+        raise ValueError("El propósito de privacidad no es válido.")
     parsed_expiry = datetime.fromisoformat(expires_at)
 
     return GoogleAttempt(
