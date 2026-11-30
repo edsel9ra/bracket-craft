@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import EmailVerificationCard from '~/components/EmailVerificationCard.vue';
+import OrganizationSelect from '~/components/OrganizationSelect.vue';
 import TotpProofForm from '~/components/totp/TotpProofForm.vue';
 import TotpRecoveryCodes from '~/components/totp/TotpRecoveryCodes.vue';
 import TotpSetupForm from '~/components/totp/TotpSetupForm.vue';
@@ -15,6 +16,7 @@ const auth = useAuthStore();
 const route = useRoute();
 const loginDestination = computed(() => totpRedirect('/login', route.query.redirect));
 const { t } = useI18n();
+const { switchingOrganization, organizationError, switchOrganization } = useOrganizationSwitch();
 const { confirm } = useConfirm({ singleFlight: true });
 const status = shallowRef<TotpStatus | null>(null);
 const material = shallowRef<SetupMaterial | null>(null);
@@ -87,6 +89,10 @@ async function load() {
     const [nextStatus, local, enabled] = await Promise.all([api.status(), api.hasPassword(), auth.googleStatus()]);
     const linked = enabled && await auth.googleLinkStatus();
     if (!current()) return;
+    if (nextStatus.required && !nextStatus.active && !auth.organizations.length) {
+      await auth.loadOrganizations({ preferredOrganizationId: auth.organizationId });
+      if (!current()) return;
+    }
     status.value = nextStatus;
     hasPassword.value = local;
     googleAvailable.value = linked;
@@ -179,6 +185,13 @@ async function startGoogle() {
 <template>
   <EmailVerificationCard :title="t('totp.account')">
     <p v-if="error" ref="result" role="alert" tabindex="-1">{{ t(error.key, error.params) }}</p>
+    <div v-if="requiresEnrollment && auth.organizations.length > 1" class="field">
+      <OrganizationSelect
+        :disabled="busy || switchingOrganization"
+        @change="switchOrganization"
+      />
+      <p v-if="organizationError" class="field-error" role="alert">{{ organizationError }}</p>
+    </div>
     <template v-if="codes.length">
       <TotpRecoveryCodes :codes="codes" />
       <Button v-if="!ended" @click="codes = []">{{ t('common.back') }}</Button>
