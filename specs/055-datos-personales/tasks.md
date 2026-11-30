@@ -10,9 +10,10 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
   - Rojo → verde: faltan los expedientes, el permiso o las restricciones → cadena limpia e incremental con RLS y grants mínimos, restricciones de estado, auditoría mínima y checksums antiguos intactos.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_073.py` en backend; `sh -n infra/postgres/migrate.sh` y migrador desde limpio y 072 con reejecución.
   - Evidencia: `3 failed` (tablas inexistentes, 073 ausente) → `7 passed` con la regresión 072 incluida. PostgreSQL 17: 001→073 y 072→073, 73 checksums, reejecución sin cambios y conexión real como `bracket_app` sin acceso directo a expedientes.
-- [ ] **T2. Autorizar expedientes y pruebas de propósito único.** RF-001–RF-004, RF-006, RF-014; RNF-001–RNF-002.
+- [x] **T2. Autorizar expedientes y pruebas de propósito único.** RF-001–RF-004, RF-006, RF-014; RNF-001–RNF-002.
   - Rojo → verde: no hay gestión privada de la solicitud o se acepta prueba ajena, vieja o reutilizada → cuenta sin organización, dos tenants, acreditación y permisos vigentes, descarga del jugador sin cuenta con sesión acotada; prueba reciente consume el factor sin alterar la 054.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_authorization.py tests/test_totp_role_gates.py` en backend.
+  - Evidencia: `2 failed` (funciones de apertura ausentes) → `16 passed` con 073 y guardas TOTP. La confirmación local de exportación verifica y consume la prueba en una sola operación, sin conservar una prueba reutilizable; las operaciones de Google, exportación material y borrado corresponden a T3–T6.
 - [ ] **T3. Establecer la contraseña local y desvincular Google sin perder acceso.** RF-003, RF-011–RF-014; RNF-001–RNF-002.
   - Rojo → verde: falta la desvinculación o acepta otra identidad o solo-Google sin contraseña comprobada → prueba Google de propósito específico, verificación local, revocación atómica y sin reasociación por correo.
   - Hecho cuando: `RUN_DATABASE_TESTS=1 pytest -q tests/test_personal_data_google.py tests/test_google_accounts_db.py tests/test_migration_062.py tests/test_totp_google.py tests/test_email_verification_db.py` en backend.
