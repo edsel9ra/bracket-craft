@@ -302,7 +302,9 @@ async def test_main_runs_the_email_loop_beside_the_others(monkeypatch):
         outbox, "_run_notification_email_loop", loop("notifications"), raising=False
     )
     monkeypatch.setattr(outbox, "_run_webhook_loop", loop("webhooks"), raising=False)
+    monkeypatch.setattr(outbox, "_run_privacy_loop", loop("privacy"))
     monkeypatch.setattr(outbox, "validate_application_role", loop("role"))
     await outbox.main()
     assert {"outbox", "account", "notifications"} <= set(started)
+    assert "privacy" in started
     assert inspect.iscoroutinefunction(outbox.process_notification_emails)
