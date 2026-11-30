@@ -467,7 +467,7 @@ omitirse.
 | Desbloquear → `connected` | 30 s |
 | Ventana de asentamiento sin nuevas secuencias de conexión | 3 s |
 | Ventana de recarga atribuible tras `connected` | 6 s |
-| Una vista completa (`test` timeout) | **240 s (4 min)** |
+| Una vista completa (veredicto del arnés) | **360 s (6 min)** |
 | Corrida completa (tres vistas, serializadas) | **15 min** |
 | Arranque de pila + seed (paso aparte) | 5 min |
 | Job completo (`timeout-minutes`) | 25 min |

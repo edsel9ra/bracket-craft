@@ -26,6 +26,7 @@ Memoria del proyecto entre sesiones. Máximo ~50 líneas; detalle histórico en 
 - F1: aprobaciones, migraciones 056–059, bloques A1–C1 (#79–#85), revisiones, resultados de CI y límites de verificación en `specs/036-partido-en-vivo/tasks.md` y git; el cierre aceptado consta en «Spec activa».
 
 ## Decisiones y límites vigentes
+- 2026-11-30 · #150 · El usuario aprobó 360 s por vista del E2E; se conservan los topes de 15 min de corrida, 16 min del paso de CI y 25 min del job.
 - 2026-11-23 · Spec 042 · Aclaración de DA-4 aprobada por el usuario («Dejar swiss como está»): dos reemplazos Swiss simultáneos aplican el primero y el segundo responde 409 de estado cambiado; recalcular dentro del bloqueo alargaría la transacción que evita el presupuesto Swiss.
 - 2026-11-14 · Usuario aprobó Opción 1 del hallazgo 1/#82: 058 de elegibilidad mínima para OPERATE, sin ampliar lecturas F9 ni editar 042/056/057. SECURITY DEFINER necesario para calcular sin otorgar historial; tenant/permisos 056, search_path fijo y EXECUTE solo bracket_app. Captura usa IDs no elegibles; cierre/review siguen con load_effective_sanctions. Equivalencia, roles/tenant y migrador limpio/incremental/idempotente verificados localmente; evidencia y límites en plan/tasks. Fixes Review 2–5: f5646b15, 629de4e8, bc8c5111, e6e68784.
 - VIEW_MATCH_LIVE_DRAFT y OPERATE_MATCH_LIVE independientes; dueño/administrador/operador con alcance organizativo, árbitro asignado y observador sin concesión por defecto. Recibos requieren VIEW+CLOSE; operar no hereda lectura ni devuelve borrador.

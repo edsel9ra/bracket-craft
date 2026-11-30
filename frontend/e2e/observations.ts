@@ -16,6 +16,8 @@ export const EXPECTED_VIEWS = ['public', 'workspace', 'operation'] as const;
 
 export type ViewId = (typeof EXPECTED_VIEWS)[number];
 
+const VIEW_TIMEOUT_MS = 360_000;
+
 /** Identificadores descubiertos por la API pública en la preparación. */
 export interface DemoIdentifiers {
   readonly tournamentId: string;
@@ -40,21 +42,21 @@ export const VIEWS: Readonly<Record<ViewId, ViewDefinition>> = {
     namespace: 'public',
     url: (ids) => `/tournaments/${encodeURIComponent(ids.tournamentId)}`,
     endpoint: (ids) => `/api/v1/tournaments/public/${encodeURIComponent(ids.tournamentId)}`,
-    timeoutMs: 240_000,
+    timeoutMs: VIEW_TIMEOUT_MS,
   },
   workspace: {
     id: 'workspace',
     namespace: 'workspace',
     url: () => '/workspace',
     endpoint: () => '/api/v1/tournaments',
-    timeoutMs: 240_000,
+    timeoutMs: VIEW_TIMEOUT_MS,
   },
   operation: {
     id: 'operation',
     namespace: 'match',
     url: (ids) => `/workspace/matches/${encodeURIComponent(ids.matchId)}`,
     endpoint: (ids) => `/api/v1/matches/${encodeURIComponent(ids.matchId)}/operation`,
-    timeoutMs: 240_000,
+    timeoutMs: VIEW_TIMEOUT_MS,
   },
 };
 
@@ -71,7 +73,7 @@ export const MAX_MS = {
   reconnect: 30_000,
   settle: 3_000,
   reloadWindow: 6_000,
-  view: 240_000,
+  view: VIEW_TIMEOUT_MS,
   run: 15 * 60_000,
   stackStart: 5 * 60_000,
   job: 25 * 60_000,
@@ -81,7 +83,7 @@ export type ScenarioCondition = keyof typeof MAX_MS;
 
 /**
  * Tope en milisegundos de una condición. La condición `view` admite la vista
- * para leer su propio tope de `test`; el resto son iguales en las tres vistas.
+ * para leer su propio tope de duración; el resto son iguales en las tres vistas.
  */
 export function maxMillis(condition: ScenarioCondition, view?: ViewId): number {
   if (condition === 'view' && view) return VIEWS[view].timeoutMs;
