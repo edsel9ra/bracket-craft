@@ -1,5 +1,8 @@
 from uuid import uuid4
 
+import asyncpg
+import pytest
+
 from migration_helpers import throwaway_database
 from test_migration_062 import LOCAL, SEED_SQL, SESSION_A
 
@@ -92,6 +95,10 @@ async def test_erasure_removes_personal_fields_but_keeps_sporting_reference(data
             FROM v_public_tournament_players WHERE player_id = $1
         """, player) == ("Jugador", "anonimizado", 1, None, None)
         assert await db.fetchrow("SELECT * FROM tournament_versions WHERE id = $1", version["id"]) == version
+        roster = await db.fetchval("SELECT id FROM rosters WHERE player_id = $1", player)
+        with pytest.raises(asyncpg.CheckViolationError) as consent_error:
+            await db.execute("UPDATE rosters SET photo_consent = TRUE WHERE id = $1", roster)
+        assert consent_error.value.constraint_name == "privacy_roster_photo_player_not_erased"
         await db.execute("UPDATE rosters SET photo_consent = FALSE, photo_object_key = NULL WHERE player_id = $1", other_player)
         async with db.transaction():
             await db.execute("SET LOCAL ROLE bracket_app")

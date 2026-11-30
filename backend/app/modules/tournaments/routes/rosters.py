@@ -697,10 +697,15 @@ async def update_roster_photo_consent(
         )
         if roster_result.scalar_one_or_none() is None:
             raise HTTPException(status_code=404, detail="La plantilla no fue encontrada")
-        old_key = (await db.execute(
-            text("SELECT set_roster_photo_consent(:roster_id, :photo_consent)"),
-            {"roster_id": str(roster_id), "photo_consent": payload.photo_consent},
-        )).scalar_one_or_none()
+        try:
+            old_key = (await db.execute(
+                text("SELECT set_roster_photo_consent(:roster_id, :photo_consent)"),
+                {"roster_id": str(roster_id), "photo_consent": payload.photo_consent},
+            )).scalar_one_or_none()
+        except IntegrityError as exc:
+            if _integrity_constraint_name(exc) == "privacy_roster_photo_player_not_erased":
+                raise HTTPException(status_code=409, detail="El jugador fue anonimizado") from exc
+            raise
         row = await _load_roster_player_row(db, context.organization_id, roster_id)
 
     if not payload.photo_consent and old_key:

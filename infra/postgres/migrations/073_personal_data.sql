@@ -611,7 +611,8 @@ BEGIN
     WHERE id = NEW.player_id AND organization_id = NEW.organization_id AND erased_at IS NULL
     FOR SHARE;
     IF NOT FOUND THEN
-        RAISE EXCEPTION 'Jugador no disponible para consentimiento de imagen' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'Jugador no disponible para consentimiento de imagen'
+            USING ERRCODE = '23514', CONSTRAINT = 'privacy_roster_photo_player_not_erased';
     END IF;
     IF NEW.photo_object_key IS NOT NULL THEN
         PERFORM pg_advisory_xact_lock(hashtextextended(NEW.photo_object_key, 73));
