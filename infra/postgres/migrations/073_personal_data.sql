@@ -336,3 +336,80 @@ REVOKE ALL ON FUNCTION public.privacy_record_google_proof(UUID, TEXT, TEXT),
 GRANT EXECUTE ON FUNCTION public.privacy_record_google_proof(UUID, TEXT, TEXT),
     public.privacy_set_google_password(UUID, TEXT, BIGINT), public.privacy_unlink_google(UUID, TEXT, BIGINT),
     public.privacy_lock_google_link(UUID) TO bracket_app;
+
+CREATE FUNCTION public.privacy_export_account(p_session UUID, p_case UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    IF v_user IS NULL OR NOT EXISTS (
+        SELECT 1 FROM public.account_privacy_requests
+        WHERE id = p_case AND user_id = v_user AND purpose = 'export' AND status = 'authorized'
+          AND expires_at > clock_timestamp()
+    ) THEN
+        RETURN NULL;
+    END IF;
+    RETURN (
+        SELECT jsonb_build_object(
+            'schema_version', 1,
+            'account', jsonb_build_object(
+                'id', u.id, 'email', u.email, 'name', u.full_name, 'created_at', u.created_at,
+                'email_verified_at', u.email_verified_at,
+                'google_linked', EXISTS (
+                    SELECT 1 FROM public.auth_identities i WHERE i.user_id = u.id AND i.provider = 'google'
+                ),
+                'totp_enabled', EXISTS (SELECT 1 FROM public.account_totp_factors f WHERE f.user_id = u.id)
+            ),
+            'memberships', COALESCE((
+                SELECT jsonb_agg(jsonb_build_object(
+                    'organization_id', m.organization_id, 'organization_name', o.name,
+                    'active', m.is_active, 'joined_at', m.created_at
+                ) ORDER BY m.organization_id)
+                FROM public.organization_users m
+                JOIN public.organizations o ON o.id = m.organization_id
+                WHERE m.user_id = u.id
+            ), '[]'::jsonb)
+        )
+        FROM public.users u WHERE u.id = v_user
+    );
+END;
+$$;
+
+CREATE FUNCTION public.privacy_export_player(p_case UUID, p_session TEXT, p_key TEXT)
+RETURNS TABLE (document JSONB, object_keys TEXT[])
+LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT jsonb_build_object(
+        'schema_version', 1,
+        'player', jsonb_build_object(
+            'id', p.id, 'first_name', p.first_name, 'last_name', p.last_name,
+            'document_type', p.document_type, 'issuing_country', p.issuing_country,
+            'national_id', public.pgp_sym_decrypt(p.national_id_encrypted, p_key),
+            'birth_date', public.pgp_sym_decrypt(p.birth_date_encrypted, p_key)
+        ),
+        'registrations', COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+                'tournament_id', r.tournament_id, 'team_id', r.team_id, 'number', r.dorsal_number,
+                'photo_consent', r.photo_consent, 'registered_at', r.registered_at, 'active', r.is_active
+            ) ORDER BY r.registered_at, r.id)
+            FROM public.rosters r WHERE r.player_id = p.id AND r.organization_id = p.organization_id
+        ), '[]'::jsonb)
+    ), ARRAY(
+        SELECT DISTINCT r.photo_object_key
+        FROM public.rosters r
+        WHERE r.player_id = p.id AND r.organization_id = p.organization_id
+          AND r.photo_consent AND r.photo_object_key IS NOT NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM public.rosters other WHERE other.photo_object_key = r.photo_object_key
+                AND (other.player_id, other.organization_id) <> (p.id, p.organization_id)
+          )
+        ORDER BY r.photo_object_key
+    )
+    FROM public.player_privacy_requests c
+    JOIN public.players p ON p.id = c.player_id AND p.organization_id = c.organization_id
+    WHERE c.id = p_case AND public.privacy_player_delivery_valid(p_case, p_session);
+$$;
+
+REVOKE ALL ON FUNCTION public.privacy_export_account(UUID, UUID),
+    public.privacy_export_player(UUID, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.privacy_export_account(UUID, UUID),
+    public.privacy_export_player(UUID, TEXT, TEXT) TO bracket_app;

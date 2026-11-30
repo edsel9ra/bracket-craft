@@ -1,10 +1,13 @@
 import asyncio
 import hashlib
+import json
 import secrets
+from io import BytesIO
 from typing import Literal
 from uuid import UUID
+from zipfile import ZipFile
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +17,7 @@ from app.core.database import get_db, set_rls_context
 from app.core.email import send_notification_email
 from app.core.rate_limit import enforce_rate_limit
 from app.core.security import clear_auth_cookie, get_current_user_id, get_session_id, hash_password
+from app.core.storage import StorageError, get_object_storage
 from app.core.tenancy import AuthContext, get_auth_context
 from app.modules.totp import service as totp_service
 
@@ -79,6 +83,34 @@ def case_not_found() -> HTTPException:
     return HTTPException(404, "Expediente no disponible", headers=PRIVATE)
 
 
+def _download(content: bytes, file_type: str) -> Response:
+    return Response(content, media_type=f"application/{file_type}", headers={
+        **PRIVATE, "Content-Disposition": f'attachment; filename="personal-data.{file_type}"',
+    })
+
+
+async def _player_download(document: dict, keys: list[str]) -> Response:
+    content = json.dumps(document, ensure_ascii=False).encode()
+    if not keys:
+        return _download(content, "json")
+    archive = BytesIO()
+    file_count = 0
+    try:
+        with ZipFile(archive, "w") as output:
+            output.writestr("personal-data.json", content)
+            for key in keys:
+                image = await get_object_storage().read_export_object(key)
+                if image is None:
+                    continue
+                file_count += 1
+                if archive.tell() + len(image) > 50 * 1024 * 1024:
+                    raise StorageError("La exportación supera el tamaño máximo")
+                output.writestr(f"photos/{file_count}.jpg", image)
+    except StorageError:
+        raise HTTPException(503, "Los archivos no están disponibles", headers=PRIVATE) from None
+    return _download(archive.getvalue(), "zip") if file_count else _download(content, "json")
+
+
 async def _limit_proof(request: Request, user: UUID) -> None:
     await enforce_rate_limit(request, "totp", get_settings().auth_totp_rate_limit, 60, account_identifier=str(user))
 
@@ -133,6 +165,20 @@ async def confirm_export(
         if not valid:
             raise case_not_found()
     return Response(status_code=204, headers=PRIVATE)
+
+
+@router.get("/account/requests/{case}/download")
+async def download_account(
+    case: UUID, user: UUID = Depends(get_current_user_id), session: UUID = Depends(get_session_id),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        document = await db.scalar(text("SELECT public.privacy_export_account(:session, :case)"),
+                                   {"session": session, "case": case})
+        if document is None:
+            raise case_not_found()
+    return _download(json.dumps(document, ensure_ascii=False).encode(), "json")
 
 
 @router.post("/account/google/password", status_code=204)
@@ -221,3 +267,28 @@ async def redeem_delivery(
             raise case_not_found()
     response.headers.update(PRIVATE)
     return DeliverySession(token=token)
+
+
+@router.get("/player/requests/{case}/download")
+async def download_player(
+    case: UUID, authorization: str | None = Header(default=None), db: AsyncSession = Depends(get_db),
+) -> Response:
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "privacy" or len(token) != 43:
+        raise case_not_found()
+    params = {"case": case, "session": digest(token)}
+    async with db.begin():
+        await set_rls_context(db, None, None)
+        row = (await db.execute(
+            text("SELECT * FROM public.privacy_export_player(:case, :session, :key)"),
+            {**params, "key": get_settings().player_data_key},
+        )).mappings().one_or_none()
+        if row is None:
+            raise case_not_found()
+    response = await _player_download(row["document"], row["object_keys"])
+    async with db.begin():
+        await set_rls_context(db, None, None)
+        valid = await db.scalar(text("SELECT public.privacy_player_delivery_valid(:case, :session)"), params)
+        if not valid:
+            raise case_not_found()
+    return response
