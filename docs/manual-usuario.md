@@ -30,6 +30,15 @@ Abre **Cuenta → Verificación del correo**. Si tienes sesión pero no organiza
 - Las cuentas locales sin prueba, incluidas las altas por invitación, quedan pendientes. Una prueba vigente de Google puede verificar la dirección registrada si coincide en el alta, el acceso vinculado o la vinculación efectiva; una invitación por sí sola no la verifica.
 - Con correo pendiente puedes seguir iniciando sesión y usar el Workspace, las invitaciones y la bandeja. Solo se retienen los avisos opcionales por correo; no se recuperan al confirmar. Los mensajes de verificación y recuperación de contraseña no se rigen por esas preferencias.
 
+### Privacidad y datos personales (F19)
+
+- En **Cuenta → Privacidad y datos personales** puedes exportar tus datos de cuenta o revisar lo que se elimina y lo que se conserva antes de borrarla. Confirma con tu credencial y, cuando corresponda, el segundo factor. Si eres el último propietario activo de una organización o administras la plataforma, no puedes completar el borrado desde esta pantalla.
+- Si solo entras con Google, acredita primero la identidad vinculada y establece una contraseña local. Para desvincular Google, confirma esa contraseña y el segundo factor cuando corresponda. Al borrar la cuenta o desvincular Google vuelves al inicio de sesión.
+- En **Workspace → Expedientes de jugador**, o desde la plantilla, el tramitador autorizado acredita la identidad y el mandato fuera de Bracket Craft, sin cargar copias de documentos. Puede revisar y confirmar el borrado o denegar o revocar el expediente. El borrado suprime datos prescindibles y retira el consentimiento para la foto, sin modificar actas ni resultados.
+- Si pediste una exportación, el correo registrado recibe el identificador y el código de un solo uso, no los archivos. Introdúcelos en **Entrega privada de datos** (`/privacy/delivery`); no necesitas cuenta. El código vence en 24 horas y la sesión dura hasta 15 minutos, sin superar la vigencia del expediente. La revocación cancela la entrega aún no completada; no puede recuperar una copia ya descargada. Si caduca o se deniega, contacta con la organización.
+
+Consulta los límites de exportación y conservación en la [guía operativa de F19](despliegue-datos-personales.md).
+
 ### Apariencia e idioma
 
 El selector **Tema** está junto a **Idioma**: en el grupo flotante de las vistas públicas y en la cabecera del Workspace o su menú móvil. El flotante público puede apilarse hacia arriba para no tapar contenido.
