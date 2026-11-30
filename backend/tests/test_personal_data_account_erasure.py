@@ -2,6 +2,8 @@ import asyncio
 import json
 from uuid import uuid4
 
+import pytest
+
 from migration_helpers import connect, throwaway_database
 from test_migration_062 import GOOGLE, LOCAL, OLD_HASH, SEED_SQL, SESSION_A
 
@@ -99,3 +101,21 @@ async def test_concurrent_erasure_keeps_one_of_two_owners(database_admin_url):
             SELECT count(*) FROM organization_users
             WHERE is_active AND organization_id IN ($1, $2)
         """, org, second_org) == 2
+
+
+@pytest.mark.parametrize("active", [True, False])
+async def test_erasure_retains_email_of_platform_admin(database_admin_url, active):
+    async with throwaway_database(database_admin_url, last=73) as db:
+        await db.execute(SEED_SQL)
+        await db.execute("INSERT INTO platform_admins VALUES ($1, 'platform_admin', $2)", LOCAL, active)
+        await db.execute("INSERT INTO account_totp_factors VALUES ($1, decode('01', 'hex'), 1)", LOCAL)
+        async with db.transaction():
+            await db.execute("SET LOCAL ROLE bracket_app")
+            await db.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
+            case = await db.fetchval("SELECT privacy_open_account($1, 'erasure')", SESSION_A)
+            preview = json.loads(await db.fetchval("SELECT privacy_preview_erasure($1, $2)", SESSION_A, case))
+            assert not await db.fetchval("SELECT privacy_erase_account($1, $2, $3, $4, 2)",
+                                         SESSION_A, case, preview["confirmation"], OLD_HASH)
+            assert preview["platform_blocked"] is True
+        assert await db.fetchval("SELECT email FROM users WHERE id = $1", LOCAL) == "Local@Example.test"
+        assert await db.fetchval("SELECT is_active FROM platform_admins WHERE user_id = $1", LOCAL) is active

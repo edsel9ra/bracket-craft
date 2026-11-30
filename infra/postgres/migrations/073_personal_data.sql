@@ -467,6 +467,7 @@ BEGIN
     v_snapshot := public.privacy_erasure_snapshot(v_user);
     RETURN jsonb_build_object(
         'organizations', v_snapshot,
+        'platform_blocked', EXISTS (SELECT 1 FROM public.platform_admins WHERE user_id = v_user),
         'remove', jsonb_build_array('account_profile', 'credentials', 'sessions', 'notification_preferences'),
         'retain', jsonb_build_array('audit_references', 'organization_records', 'player_records'),
         'confirmation', public.privacy_erasure_confirmation(p_case, p_session, v_snapshot)
@@ -514,6 +515,9 @@ BEGIN
     IF NOT public.privacy_lock_erasure(p_session) THEN
         RETURN FALSE;
     END IF;
+    IF EXISTS (SELECT 1 FROM public.platform_admins WHERE user_id = v_user) THEN
+        RETURN FALSE;
+    END IF;
     SELECT email INTO v_email FROM public.users
     WHERE id = v_user AND (
         (p_hash IS NOT NULL AND password_hash = p_hash)
@@ -547,7 +551,6 @@ BEGIN
     DELETE FROM public.notification_preferences WHERE user_id = v_user;
     DELETE FROM public.notification_recipients WHERE user_id = v_user;
     UPDATE public.organization_users SET is_active = FALSE WHERE user_id = v_user AND is_active;
-    UPDATE public.platform_admins SET is_active = FALSE WHERE user_id = v_user;
     UPDATE public.users SET is_active = FALSE, email = v_user::text || '@erased.invalid',
         full_name = 'Cuenta eliminada', password_hash = NULL,
         email_verified_at = NULL, email_verification_source = NULL,
