@@ -78,6 +78,8 @@ Rutas bajo `/api/v1`; formas exactas pendientes de tareas. Sesión y CSRF en ope
 | D5. Limpieza de objetos con trabajo privado, reintentos y revocación inmediata de nuevas firmas; no afirmar que una URL ya firmada dejó de funcionar hasta borrar el objeto o vencer su TTL. | Borrado síncrono antes del commit no es atómico con PostgreSQL; el outbox genérico puede emitir por Redis. |
 | D6. Un solo flujo añadido al proyecto `workspace` del gate, con sesión ya preparada y datos sintéticos; matriz de autenticación/aislamiento en PostgreSQL y accesibilidad en recorridos breves. | Multiplicar logins o recorridos en `public`/`workspace` amenaza su presupuesto sin dar más cobertura de dominio. |
 
+**Precisión de D1 (T8, RF-004).** El tramitador autorizado del tenant puede denegar un expediente pendiente o revocar uno autorizado al retirarse el mandato. La transición auditada a rechazado elimina el correo cifrado, el digest del código y el de la sesión de entrega. La descarga se prepara sin transmitir bytes y vuelve a comprobar la autorización antes de responder, incluso si la revocación se produjo mientras se leían archivos. La revocación no recupera una copia ya entregada.
+
 ## 6. Pruebas y cobertura
 
 | Superficie | Evidencia propuesta |

@@ -772,6 +772,13 @@ Un **operador del torneo** (`tournament_operator`) recibe, solo en los partidos 
 - **Autorización:** `require_permission` conserva su firma; con `match_id`, sin `role_codes` y para uno de los tres permisos consulta `tournament_operator_allows`, que también usan el partido en vivo, la apertura de sanciones al cerrar y el filtro privado del tiempo real.
 - **Auditoría:** `ASSIGN_TOURNAMENT_OPERATOR` y `REMOVE_TOURNAMENT_OPERATOR` sobre `tournaments`, con `{organization_user_id, role_code}`, en la misma transacción.
 
+## Privacidad de cuenta y jugador (F19, spec 055)
+
+- **Cuenta → Privacidad y datos personales** (`/account/privacy`): exportar JSON propio, revisar el alcance y confirmar el borrado, o desvincular Google después de comprobar una contraseña local. No requiere organización. El borrado bloquea al último propietario activo y a las cuentas registradas en `platform_admins`; borrar o desvincular cierra las sesiones.
+- **Workspace → Expedientes de jugador** (`/workspace/personal-data`): solo con `MANAGE_PERSONAL_DATA_REQUESTS` en la organización activa. Acreditar identidad y mandato fuera del producto, sin guardar documentos. El correo acredita control del canal solo al canjear el código; la pantalla de [entrega privada](/privacy/delivery) no requiere cuenta. Denegar o revocar invalida el código pendiente y la sesión de entrega, incluso mientras se prepara una descarga.
+- Exportaciones privadas durante **24 h**, con sesión de entrega de jugador de hasta **15 min**. JSON bajo demanda; ZIP para fotos autorizadas cuando cabe en **50 MiB**. No se guardan copias en el servidor ni se adjuntan por correo. La supresión conserva actas, versiones publicadas y hechos deportivos.
+- Operación: **073 → worker con almacenamiento → API → frontend**. Véase [despliegue y rollback de F19](docs/despliegue-datos-personales.md).
+
 ## Exportaciones CSV (spec 048)
 
 Sin migración ni variables nuevas, y sin dependencias: el CSV lo genera el backend con la biblioteca estándar. Solo en el Workspace; la vista pública no cambia. Cualquier miembro (también el observador) puede descargar.

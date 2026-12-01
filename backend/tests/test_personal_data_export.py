@@ -99,6 +99,34 @@ async def test_player_download_revalidates_photos_after_reading_storage(monkeypa
         assert json.loads(response.body) == document
 
 
+async def test_json_only_download_checks_for_revocation_after_preparing_response(monkeypatch):
+    prepare = router._player_download
+    revoked = False
+
+    async def prepare_then_revoke(document, keys):
+        response = await prepare(document, keys)
+        nonlocal revoked
+        revoked = True
+        return response
+
+    async def read(*_):
+        row = None if revoked else {"document": {"player": {}}, "object_keys": []}
+        return Mock(**{"mappings.return_value.one_or_none.return_value": row})
+
+    @asynccontextmanager
+    async def transaction():
+        yield
+
+    monkeypatch.setattr(router, "_player_download", prepare_then_revoke)
+    monkeypatch.setattr(router, "set_rls_context", AsyncMock())
+    db = AsyncMock()
+    db.begin = transaction
+    db.execute.side_effect = read
+    with pytest.raises(HTTPException) as unavailable:
+        await router.download_player(uuid4(), "Privacy " + "t" * 43, db)
+    assert unavailable.value.status_code == 404
+
+
 async def test_player_export_over_the_zip_budget_still_returns_json(monkeypatch):
     storage = AsyncMock()
     storage.read_export_object.return_value = b"\xff\xd8\xff" + b"x" * (26 * 1024 * 1024)

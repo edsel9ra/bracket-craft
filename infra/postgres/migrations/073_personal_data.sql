@@ -211,6 +211,65 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
     );
 $$;
 
+CREATE FUNCTION public.privacy_list_player_requests(p_session UUID, p_org UUID, p_limit INT, p_offset INT)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+BEGIN
+    IF v_user IS NULL OR NOT public.sanction_member_has_permission(p_org, 'MANAGE_PERSONAL_DATA_REQUESTS')
+       OR public.account_org_totp_blocked(p_org) THEN
+        RETURN NULL;
+    END IF;
+    RETURN (
+        SELECT COALESCE(jsonb_agg(to_jsonb(q) ORDER BY q.created_at DESC, q.id DESC), '[]'::jsonb)
+        FROM (
+            SELECT r.id, r.player_id, p.first_name, p.last_name, r.purpose, r.requester_kind,
+                   CASE WHEN r.status IN ('pending', 'authorized') AND r.expires_at <= statement_timestamp()
+                        THEN 'expired' ELSE r.status END AS status, r.created_at, r.expires_at
+            FROM public.player_privacy_requests r
+            JOIN public.players p ON (p.id, p.organization_id) = (r.player_id, r.organization_id)
+            WHERE r.organization_id = p_org
+            ORDER BY r.created_at DESC, r.id DESC
+            LIMIT LEAST(COALESCE(p_limit, 25), 25) OFFSET GREATEST(COALESCE(p_offset, 0), 0)
+        ) q
+    );
+END;
+$$;
+
+CREATE FUNCTION public.privacy_revoke_player(p_session UUID, p_org UUID, p_case UUID)
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_user UUID := public.lock_account_totp_session(p_session);
+    v_member UUID;
+BEGIN
+    IF v_user IS NULL OR NOT public.sanction_member_has_permission(p_org, 'MANAGE_PERSONAL_DATA_REQUESTS')
+       OR public.account_org_totp_blocked(p_org) THEN
+        RETURN FALSE;
+    END IF;
+    SELECT id INTO v_member FROM public.organization_users
+    WHERE organization_id = p_org AND user_id = v_user AND is_active;
+    IF v_member IS NULL THEN
+        RETURN FALSE;
+    END IF;
+    UPDATE public.player_privacy_requests
+    SET status = 'rejected', recipient_email = NULL, delivery_code_digest = NULL,
+        delivery_session_digest = NULL, delivery_session_expires_at = NULL
+    WHERE id = p_case AND organization_id = p_org AND status IN ('pending', 'authorized');
+    IF NOT FOUND THEN
+        RETURN FALSE;
+    END IF;
+    INSERT INTO public.administrative_audit_logs (
+        organization_id, entity_type, entity_id, action, payload, performed_by_member_id
+    ) VALUES (p_org, 'player_privacy_requests', p_case, 'REVOKE_PLAYER_PRIVACY_REQUEST', '{}', v_member);
+    RETURN TRUE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.privacy_list_player_requests(UUID, UUID, INT, INT),
+    public.privacy_revoke_player(UUID, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.privacy_list_player_requests(UUID, UUID, INT, INT),
+    public.privacy_revoke_player(UUID, UUID, UUID) TO bracket_app;
+
 REVOKE ALL ON FUNCTION public.privacy_player_delivery_allowed(UUID, UUID) FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.privacy_open_account(UUID, TEXT),
     public.privacy_confirm_account(UUID, UUID, TEXT, TEXT, BIGINT),

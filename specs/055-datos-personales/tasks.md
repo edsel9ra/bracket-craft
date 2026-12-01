@@ -34,15 +34,20 @@ Orden: T1–T6 (bloque A), T7–T10 (bloque B). Empezar cada tarea con la prueba
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Añadir gestión de privacidad de cuenta y desvinculación.** RF-001, RF-003–RF-008, RF-010–RF-014; RNF-004.
+- [x] **T7. Añadir gestión de privacidad de cuenta y desvinculación.** RF-001, RF-003–RF-008, RF-010–RF-014; RNF-004.
   - Rojo → verde: no hay acciones de privacidad o no se explica el bloqueo → flujo Cuenta y Google con resumen, estados vacío/error/caducidad, confirmación de borrado y retorno al login.
   - Hecho cuando: `node --test --experimental-strip-types tests/personal-data-account.test.ts` y `pnpm run typecheck` en frontend.
-- [ ] **T8. Añadir trámite de jugador en Workspace y entrega al destinatario.** RF-002, RF-004–RF-007, RF-009–RF-010, RF-014; RNF-004.
+  - Evidencia: `ENOENT … /account/privacy.vue`, `2 fail` → `2 pass, 0 fail`; typecheck sin errores.
+- [x] **T8. Añadir trámite de jugador en Workspace y entrega al destinatario.** RF-002, RF-004–RF-007, RF-009–RF-010, RF-014; RNF-004.
   - Rojo → verde: falta expediente o se muestra acción sin permiso → cola acotada, confirmación, denegación, estado de conservación y descarga privada del destinatario sin permiso de Workspace.
   - Hecho cuando: `node --test --experimental-strip-types tests/personal-data-workspace.test.ts` en frontend, con escenarios normal, vacío, error y pérdida de acceso; lint y typecheck.
-- [ ] **T9. Verificar navegador, teclado, axe y presupuesto E2E.** RF-001–RF-014; RNF-001–RNF-004.
+  - Evidencia: `UndefinedFunctionError: privacy_list_player_requests` y `3 fail` (frontend) → `348 passed` con PostgreSQL (autorización focalizada `4 passed`) y `1340 pass, 0 fail, 1 skipped` en frontend; lint y typecheck `0`. La segunda comprobación de autorización también cubre JSON sin fotos.
+- [x] **T9. Verificar navegador, teclado, axe y presupuesto E2E.** RF-001–RF-014; RNF-001–RNF-004.
   - Rojo → verde: recorrido no cubierto o accesibilidad incorrecta → recorrido sintético breve integrado en `workspace`, más verificaciones focalizadas de Cuenta y Workspace ES/EN, claro/oscuro, escritorio/390 px y teclado. Reutilizar sesión preparada; no añadir logins repetidos a `public` ni capturar datos.
   - Hecho cuando: `pnpm run typecheck:e2e`, Playwright focalizado de F19 y `pnpm run e2e:test` con override realtime, registrando cada proyecto, TOTAL y veredicto contra 360 s/vista y 900 s/corrida.
-- [ ] **T10. Documentar y verificar despliegue y cierre constitucional.** RF-001–RF-014; RNF-001–RNF-004.
+  - Evidencia: `No tests found` → un solo test nuevo en `workspace`, reutilizando `setup`; `2 passed (28.1s)` con el recorrido de F19 en `2.0s`. Axe: cero violaciones en Workspace (ES/oscuro/390 px) y Cuenta (EN/claro/escritorio). Typecheck E2E y lint: `0`. Sin cambios en los topes de 360/900 s.
+- [x] **T10. Documentar y verificar despliegue y cierre constitucional.** RF-001–RF-014; RNF-001–RNF-004.
   - Rojo → verde: falta guía de conservación/entrega o reversión segura → README, AGENTS, manual, informe, MEMORY y runbook coherentes con paso 073→worker→API→frontend, limpieza y restauración sin resucitar datos.
   - Hecho cuando: validan Compose base y producción y el contrato; frontend lint/test/typecheck/build y gates aplicables de CI con evidencia por RF. Separar simulación OAuth de prueba real y no declarar aceptación ni despliegue sin evidencia.
+  - Evidencia: faltaban las cinco referencias de documentación → `OK: 5 referencias, orden, rollback, límites y riesgo fuera de alcance`. Compose base y producción: `7 servicios, 56 variables documentadas` en ambos; aserciones de producción y self-test del contrato conformes. Véase [guía de despliegue](../../docs/despliegue-datos-personales.md) y la matriz de cobertura del plan. No acredita CI remoto, OAuth/SMTP reales ni despliegue.
+  - Aceptación (2026-11-30): el usuario aceptó la 055 («Acepto la 055»). Spec, plan y tareas en #153; bloque A en #154 y bloque B en #156. E2E local con API, PostgreSQL y SMTP de captura: canje y descarga del destinatario, rechazo al reutilizar el código, revocación de la descarga ya canjeada, borrado de jugador y exportación de cuenta. Escape devuelve el foco en ambas confirmaciones sin peticiones de escritura. CI de `4605a498`: `pull_request` y `push` en verde; 6 checks aprobados y GitGuardian omitido; E2E integral en CI: `185 passed (12.4m)`, total `742.6 s`. La aceptación no acredita OAuth de Google real, SMTP externo, fusión ni despliegue productivo.

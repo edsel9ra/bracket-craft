@@ -79,6 +79,7 @@ async function startLink() {
       <p class="eyebrow">Bracket Craft</p>
       <h1>{{ t('google.link.title') }}</h1>
       <p class="account-copy">{{ t('google.link.description') }}</p>
+      <NuxtLink to="/account/privacy">{{ t('privacy.title') }}</NuxtLink>
 
       <p v-if="visibleError" class="form-error" role="alert">{{ visibleError }}</p>
       <p v-if="successNotice" class="form-notice" role="status">{{ successNotice }}</p>

@@ -3,7 +3,7 @@ import { focusFormAnchor } from '~/utils/formAnchor';
 import PageHeader from '~/components/ui/PageHeader.vue';
 import Button from '~/components/ui/Button.vue';
 import FormField from '~/components/ui/FormField.vue';
-import { isForbidden, isNotFound, isUnauthorized } from '~/utils/api';
+import { getApiStatus, isForbidden, isNotFound, isUnauthorized } from '~/utils/api';
 import { rosterReturnHref } from '~/utils/matchNavigation';
 import { safeInternalRedirect } from '~/utils/navigation';
 import { buildRosterPlayerBody } from '~/utils/requestBodies';
@@ -455,6 +455,7 @@ async function uploadRosterPhoto(event: Event, rosterId: string) {
 }
 
 async function toggleRosterPhotoConsent(roster: RosterSummary) {
+  if (roster.age === null) return;
   const nextConsent = !roster.photo_consent;
   if (!nextConsent && roster.photo_url && import.meta.client && !(await confirm({ title: t('confirm.revokePhotoConsent.title'), message: t('setup.confirmRevokePhotoConsent'), confirmLabel: t('confirm.revokePhotoConsent.action'), tone: 'danger' }))) return;
   photoBusyRosterId.value = roster.roster_id;
@@ -467,7 +468,12 @@ async function toggleRosterPhotoConsent(roster: RosterSummary) {
     await loadRoster();
   } catch (cause) {
     if (await redirectOnSessionFailure(cause)) return;
-    actionError.value = failureMessage(cause, t('setup.noPhotoUpload'));
+    if (getApiStatus(cause) === 409) {
+      await loadRoster();
+      actionError.value = t('privacy.player.erasedPhoto');
+    } else {
+      actionError.value = failureMessage(cause, t('setup.noPhotoUpload'));
+    }
   } finally {
     photoBusyRosterId.value = null;
   }
@@ -558,16 +564,19 @@ await loadPage();
                     <strong>#{{ roster.dorsal_number }} · {{ roster.first_name }} {{ roster.last_name }}</strong>
                     <small v-if="roster.age !== null">{{ t('setup.age', { age: roster.age }) }}</small>
                     <small>{{ roster.is_active ? t('tournament.rosters.stateActive') : t('tournament.rosters.stateRetired') }}</small>
+                    <NuxtLink
+                      v-if="roster.age !== null && auth.hasPermission('MANAGE_PERSONAL_DATA_REQUESTS')"
+                      :to="{ path: '/workspace/personal-data', query: { player: roster.player_id } }">{{ t('privacy.player.open') }}</NuxtLink>
                   </div>
                   <div v-if="canManageTournaments" class="photo-actions">
                     <button class="player-status" type="button" :disabled="statusBusyRosterId === roster.roster_id" @click="changeRosterStatus(roster)">
                       {{ roster.is_active ? t('tournament.rosters.retire') : t('tournament.rosters.reactivate') }}
                     </button>
-                    <button class="photo-consent" type="button" :disabled="photoBusyRosterId === roster.roster_id" @click="toggleRosterPhotoConsent(roster)">
+                    <button v-if="roster.age !== null" class="photo-consent" type="button" :disabled="photoBusyRosterId === roster.roster_id" @click="toggleRosterPhotoConsent(roster)">
                       {{ roster.photo_consent ? t('setup.revokePhotoConsent') : t('setup.grantPhotoConsent') }}
                     </button>
                     <p class="photo-consent-note">{{ t('setup.photoConsentProfileNote') }}</p>
-                    <label v-if="roster.photo_consent" class="photo-picker">{{ roster.photo_url ? t('setup.replacePhoto') : t('setup.uploadPhoto') }}<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="photoBusyRosterId === roster.roster_id" @change="uploadRosterPhoto($event, roster.roster_id)" /></label>
+                    <label v-if="roster.age !== null && roster.photo_consent" class="photo-picker">{{ roster.photo_url ? t('setup.replacePhoto') : t('setup.uploadPhoto') }}<input type="file" accept="image/jpeg,image/png,image/webp" :disabled="photoBusyRosterId === roster.roster_id" @change="uploadRosterPhoto($event, roster.roster_id)" /></label>
                   </div>
                 </div>
               </div>

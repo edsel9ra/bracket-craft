@@ -44,6 +44,7 @@ const showAdminLink = computed(() => isAdminRoute.value || platformAccess.value 
 const canManageMembers = computed(() => auth.hasPermission('MANAGE_MEMBERS'));
 const canViewAudit = computed(() => auth.hasPermission('VIEW_ORGANIZATION_AUDIT'));
 const canManageWebhooks = computed(() => auth.hasPermission('MANAGE_WEBHOOKS'));
+const canManagePersonalData = computed(() => auth.hasPermission('MANAGE_PERSONAL_DATA_REQUESTS'));
 const canUseSanctions = computed(() => ['VIEW_SANCTION_CASES', 'SUBMIT_SANCTION_APPEALS', 'RESOLVE_SANCTION_CASES'].some((permission) => auth.hasPermission(permission)) || auth.access?.role_code === 'owner');
 const activeSection = computed<TournamentSection>(() => tournamentSectionForPath(route.path, route.hash));
 const matchId = computed(() => matchIdFromPath(route.path));
@@ -67,6 +68,7 @@ const primaryLinks = computed(() => [
   { key: 'sanction-notifications', label: t('sanction.notifications'), to: '/workspace/sanction-notifications', current: route.path === '/workspace/sanction-notifications' },
   ...(canUseSanctions.value ? [{ key: 'sanctions', label: t('sanction.inbox'), to: '/workspace/sanctions', current: route.path === '/workspace/sanctions' }] : []),
   { key: 'rectifications', label: t('rectification.inbox'), to: '/workspace/rectifications', current: route.path === '/workspace/rectifications' },
+  ...(canManagePersonalData.value ? [{ key: 'personal-data', label: t('privacy.player.title'), to: '/workspace/personal-data', current: route.path === '/workspace/personal-data' }] : []),
   {
     key: 'tournaments',
     label: t('shell.tournaments'),
@@ -192,6 +194,7 @@ onMounted(() => {
               <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
               <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
+              <NuxtLink to="/account/privacy" role="menuitem" @click="accountMenuOpen = false">{{ t('privacy.title') }}</NuxtLink>
               <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
             </div>
           </div>
@@ -242,6 +245,7 @@ onMounted(() => {
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
               <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
+              <NuxtLink to="/account/privacy" class="workspace-mobile-account-link">{{ t('privacy.title') }}</NuxtLink>
               <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
             </div>
             <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>

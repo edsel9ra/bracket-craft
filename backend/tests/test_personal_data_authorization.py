@@ -73,12 +73,28 @@ async def test_player_case_checks_accreditation_tenant_and_delivery(database_adm
                 VALUES ($1, decode('01', 'hex'), 1)
             """, LOCAL)
             await db.execute("SET LOCAL ROLE bracket_app")
+            list_cases = "SELECT privacy_list_player_requests($1, $2, 25, $3)"
+            assert await db.fetchval(list_cases, SESSION_A, org, 0) == "[]"
             assert await db.fetchval(create_sql, SESSION_A, uuid4(), player, True, True, digest) is None
             case = await db.fetchval(create_sql, SESSION_A, org, player, True, True, digest)
             assert case
             assert not await db.fetchval("SELECT privacy_redeem_player($1, $2, $3)", case, "c" * 64, session)
             assert await db.fetchval("SELECT privacy_redeem_player($1, $2, $3)", case, digest, session)
             assert not await db.fetchval("SELECT privacy_redeem_player($1, $2, $3)", case, digest, session)
+            second = await db.fetchval(create_sql, SESSION_A, org, player, True, True, "d" * 64)
+            third = await db.fetchval(create_sql, SESSION_A, org, player, True, True, "e" * 64)
+            assert second and third
+            assert await db.fetchval("SELECT privacy_redeem_player($1, $2, $3)", second, "d" * 64, "f" * 64)
+            assert "recipient@example.test" not in await db.fetchval(list_cases, SESSION_A, org, 0)
+            assert await db.fetchval(list_cases, SESSION_A, org, 3) == "[]"
+            assert await db.fetchval(list_cases, SESSION_A, uuid4(), 0) is None
+            revoke = "SELECT privacy_revoke_player($1, $2, $3)"
+            assert not await db.fetchval(revoke, SESSION_A, uuid4(), second)
+            assert await db.fetchval(revoke, SESSION_A, org, second)
+            assert await db.fetchval(revoke, SESSION_A, org, third)
+            assert not await db.fetchval("SELECT privacy_player_delivery_valid($1, $2)", second, "f" * 64)
+            assert not await db.fetchval("SELECT privacy_redeem_player($1, $2, $3)", third, "e" * 64, session)
+            assert not await db.fetchval(revoke, SESSION_A, org, second)
         assert await db.fetchval("""
             SELECT payload = '{}'::jsonb AND performed_by_member_id IS NOT NULL
             FROM administrative_audit_logs WHERE entity_id = $1 AND action = 'ACCREDIT_PLAYER_PRIVACY_REQUEST'
@@ -87,6 +103,16 @@ async def test_player_case_checks_accreditation_tenant_and_delivery(database_adm
             "SELECT pgp_sym_decrypt(recipient_email, 'fixture-player-key') FROM player_privacy_requests WHERE id = $1",
             case,
         ) == "recipient@example.test"
+        assert await db.fetchval("""
+            SELECT count(*) FROM player_privacy_requests
+            WHERE id IN ($1, $2) AND status = 'rejected' AND recipient_email IS NULL
+              AND delivery_code_digest IS NULL AND delivery_session_digest IS NULL
+        """, second, third) == 2
+        assert await db.fetchval("""
+            SELECT count(*) FROM administrative_audit_logs
+            WHERE entity_id IN ($1, $2) AND action = 'REVOKE_PLAYER_PRIVACY_REQUEST'
+              AND payload = '{}'::jsonb AND performed_by_member_id IS NOT NULL
+        """, second, third) == 2
         await db.execute("UPDATE organization_users SET is_active = FALSE WHERE organization_id = $1", org)
         async with db.transaction():
             await db.execute("SET LOCAL ROLE bracket_app")
