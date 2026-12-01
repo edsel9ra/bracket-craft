@@ -12,6 +12,7 @@ const auth = useAuthStore();
 const { request } = useApi();
 const { t } = useI18n();
 const { switchingOrganization, organizationError, switchOrganization } = useOrganizationSwitch();
+useHead(() => ({ title: `${t('organization.additional.title')} | Bracket Craft` }));
 const name = ref('');
 const slug = ref('');
 const touched = ref(false);

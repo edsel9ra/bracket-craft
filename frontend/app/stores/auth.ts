@@ -300,7 +300,9 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await request('/organizations/current');
       if (!isCurrent()) return;
-      if (!organizations.value.length) await loadOrganizations();
+      if (!organizations.value.length) {
+        await loadOrganizations({ preferredOrganizationId: organizationId.value });
+      }
       await loadAccess();
     } catch (cause) {
       if (!isCurrent()) return;

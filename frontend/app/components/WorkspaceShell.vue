@@ -242,7 +242,7 @@ onMounted(() => {
             </div>
             <div class="workspace-mobile-account">
               <span>{{ t('shell.account') }}</span>
-              <NuxtLink v-if="auth.organizations.length" to="/organization/new" class="workspace-mobile-account-link">{{ t('organization.additional.title') }}</NuxtLink>
+              <NuxtLink v-if="auth.organizations.length" to="/organization/new" class="workspace-mobile-account-link" @click="closeMenus">{{ t('organization.additional.title') }}</NuxtLink>
               <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
               <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
@@ -337,7 +337,7 @@ onMounted(() => {
 .workspace-mobile-organization span { letter-spacing: 0.08em; text-transform: uppercase; }
 .workspace-mobile-organization strong { color: var(--color-ink); font-size: var(--text-md); }
 .workspace-mobile-organization select { width: 100%; padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-canvas); color: var(--color-ink); font: inherit; }
-.workspace-mobile-account { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }
+.workspace-mobile-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-1); color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-mobile-account-link { color: var(--color-muted); font-size: var(--text-sm); text-decoration: underline; }
 .workspace-mobile-account-link:hover { color: var(--color-accent); }
 .workspace-mobile-logout { justify-self: start; padding: 0; background: transparent; color: var(--color-muted); font-size: var(--text-sm); text-decoration: underline; }
