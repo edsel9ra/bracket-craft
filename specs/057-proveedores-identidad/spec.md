@@ -1,6 +1,6 @@
 # Spec 057 — Proveedores de identidad y acceso (F22)
 
-Estado: Borrador — decisiones resueltas, pendiente de aprobación.
+Estado: aprobada el 2026-12-01 («Apruebo la spec 057»). Plan y tareas pendientes de aprobación.
 
 ## Decisiones del usuario (2026-12-01)
 

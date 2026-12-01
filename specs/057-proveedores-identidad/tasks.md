@@ -1,0 +1,39 @@
+# Tareas — Spec 057: Proveedores de identidad y acceso (F22)
+
+Estado: borrador, pendiente de aprobación. No se ha ejecutado ninguna tarea. Registrar en cada una el comando y la salida literal en rojo antes del cambio y en verde después, sin completar la casilla hasta verificar el criterio.
+
+## Bloque A — migración y backend
+
+- [ ] **T1. Añadir los contratos privados de la migración 075.** RF-002–RF-008; RNF-001–RNF-003.
+  - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_075.py` con PostgreSQL, `DATABASE_ADMIN_URL` y `bracket_app` prueba limpia y 074→075, checksums, reejecución, unicidad y permisos de las operaciones SQL. `sh -n infra/postgres/migrate.sh` y el check `MIGRATION_TARGET` sin cambios.
+  - Rojo → verde previsto: falta el contrato de 075 → contratos accesibles solo por las funciones autorizadas y Google intacto.
+- [ ] **T2. Configurar Microsoft y validar sus pruebas OIDC multitenant.** RF-001–RF-002; RNF-001–RNF-002.
+  - Hecho cuando: `cd backend && pytest -q tests/test_microsoft_provider.py tests/test_google_provider.py tests/test_google_claims.py` prueba variables incompletas, `common`, los tres tipos de cuenta, firma, rotación, emisor/tenant de la clave, audiencia, nonce y clave canónica sin colisiones entre emisores de prueba.
+  - Rojo → verde previsto: sin disponibilidad ni validador Microsoft → solo se anuncian y aceptan pruebas habilitadas y legítimas.
+- [ ] **T3. Conectar el retorno de Microsoft con login, TOTP e intentos de propósito único.** RF-001–RF-002, RF-005, RF-007, RF-009; RNF-001.
+  - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_auth.py tests/test_totp_google.py tests/test_totp_role_gates.py` prueba retorno, cookies, reentrada, ausencia de sesión antes de TOTP, denegación de callback duplicado/cruzado y continuidad de Google, login local e invitaciones.
+  - Rojo → verde previsto: el callback nuevo no está conectado → login/reto/reautenticación correctos, sin confundir intentos y sin emitir sesión para una vinculación.
+- [ ] **T4. Emitir el correo de confirmación de Microsoft con el worker.** RF-008; RNF-001–RNF-002.
+  - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_mail.py tests/test_email_verification_db.py` comprueba envío de prueba, digest, caducidad, límites, reenvío y limpieza; fallos, cancelación o reintentos del worker no crean usuarios ni vínculos.
+  - Rojo → verde previsto: el worker no reconoce el trabajo Microsoft → emite el enlace correcto sin afectar los trabajos de la 053.
+- [ ] **T5. Consumir el enlace y registrar o vincular atómicamente.** RF-003–RF-005, RF-008–RF-009; RNF-001–RNF-003.
+  - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_accounts_db.py tests/test_google_accounts_db.py tests/test_google_concurrency_db.py` comprueba alta y vínculo incluso con buzón ya verificado, rechazo de un intento ajeno o usado, colisiones de cuenta, concurrencia, auditoría y aislamiento de dos organizaciones.
+  - Rojo → verde previsto: la confirmación de Microsoft no se puede consumir → se crea como máximo una cuenta o un vínculo válido; antes de confirmar no hay alta, vínculo ni sesión nueva.
+- [ ] **T6. Completar la contraseña alternativa, privacidad y desvinculación.** RF-005–RF-007; RNF-001–RNF-003.
+  - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_account_security.py tests/test_personal_data_google.py tests/test_personal_data_account_erasure.py` prueba sesión y propósito vigentes, contraseña y TOTP, revocación y auditoría, exportación y borrado propios, sin cambio en membresías, buzón o Google.
+  - Rojo → verde previsto: una cuenta solo-Microsoft no puede tramitar una prueba privada o desvincular → se mantiene el vínculo sin alternativa y se retira con la contraseña comprobada y segundo paso aplicable.
+
+## Bloque B — frontend, E2E y documentación
+
+- [ ] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
+  - Hecho cuando: `cd frontend && pnpm run lint && pnpm test && pnpm run typecheck` cubre visibilidad habilitada/deshabilitada, retorno seguro, correo, TOTP, errores, foco, eliminación del fragmento y confirmación explícita en ES/EN.
+  - Rojo → verde previsto: falta la acción Microsoft y el retorno de correo → queda disponible solo cuando corresponde y no conserva el comprobante en la URL o almacenamiento.
+- [ ] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
+  - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck` cubre sin vínculo, vínculo pendiente, éxito, error, prueba reciente en TOTP/Privacidad, contraseña alternativa y salida tras revocar sesión. Las páginas funcionan sin organización.
+  - Rojo → verde previsto: Cuenta no dispone de controles Microsoft → vincular y retirar requiere las pruebas previstas y conserva las opciones de Google.
+- [ ] **T9. Verificar un recorrido en la vista `public` con Microsoft simulado.** RF-001–RF-003, RF-008–RF-009; RNF-001–RNF-004.
+  - Hecho cuando: con el override realtime y el entrypoint de pruebas, `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/microsoft-identity.spec.ts --project public && pnpm run e2e:test` comprueba confirmación explícita y reentrada sin duplicar. Registrar tiempos por vista (≤360 s) y total (≤900 s), teclado y evidencia de axe, temas, ES/EN y tamaños; comprobar que el entrypoint se rechaza fuera de desarrollo y no usa un proveedor real.
+  - Rojo → verde previsto: el recorrido no puede terminar el alta ni reentrar → un solo recorrido adicional pasa dentro de ambos presupuestos, sin suite ni reintentos nuevos.
+- [ ] **T10. Documentar configuración, despliegue y rollback; cerrar la verificación.** RF-001–RF-009; RNF-001–RNF-004.
+  - Hecho cuando: README, AGENTS, manual y runbook documentan retorno exacto, estado deshabilitado, orden 075 → worker → API → frontend, cancelación de onboarding y continuidad de cuentas existentes. Validar Compose base/producción y contrato de configuración; ejecutar los gates de CI, con evidencia de auditorías de dependencias y Gitleaks.
+  - Rojo → verde previsto: referencias F22 o procedimiento de rollback incompletos → comandos documentados, contrato verificado y checks aplicables con evidencia.
