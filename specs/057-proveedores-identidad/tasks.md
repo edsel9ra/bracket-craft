@@ -4,9 +4,10 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
 
 ## Bloque A — migración y backend
 
-- [ ] **T1. Añadir los contratos privados de la migración 075.** RF-002–RF-008; RNF-001–RNF-003.
+- [x] **T1. Añadir los contratos privados de la migración 075.** RF-002–RF-008; RNF-001–RNF-003.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_075.py` con PostgreSQL, `DATABASE_ADMIN_URL` y `bracket_app` prueba limpia y 074→075, checksums, reejecución, unicidad y permisos de las operaciones SQL. `sh -n infra/postgres/migrate.sh` y el check `MIGRATION_TARGET` sin cambios.
   - Rojo → verde previsto: falta el contrato de 075 → contratos accesibles solo por las funciones autorizadas y Google intacto.
+  - Evidencia: `RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_075.py` con PostgreSQL 17 y `bracket_app`: `FileNotFoundError: No existe la migración 075 en …/infra/postgres/migrations` / `3 failed in 0.07s` → `3 passed in 3.32s`. Runner real: `074 → 075: 74 checksums y fechas previas intactos`, `Reejecución: 75 filas sin cambios`, `Limpia: 75 checksums idénticos a la incremental`; `sh -n infra/postgres/migrate.sh` exit 0, `OK: todas las pruebas de MIGRATION_TARGET pasaron`.
 - [ ] **T2. Configurar Microsoft y validar sus pruebas OIDC multitenant.** RF-001–RF-002; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && pytest -q tests/test_microsoft_provider.py tests/test_google_provider.py tests/test_google_claims.py` prueba variables incompletas, `common`, los tres tipos de cuenta, firma, rotación, emisor/tenant de la clave, audiencia, nonce y clave canónica sin colisiones entre emisores de prueba.
   - Rojo → verde previsto: sin disponibilidad ni validador Microsoft → solo se anuncian y aceptan pruebas habilitadas y legítimas.
