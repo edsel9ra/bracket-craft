@@ -3,7 +3,7 @@ import Surface from '~/components/ui/Surface.vue';
 import type { ErasurePreview, PrivacyProof, PrivacyPurpose } from '~/composables/usePersonalData';
 import { getApiStatus } from '~/utils/api';
 import { saveExportFile } from '~/utils/exportDownload';
-import { microsoftErrorKey } from '~/utils/microsoftAuth';
+import { microsoftErrorKey, microsoftOperation } from '~/utils/microsoftAuth';
 
 definePageMeta({ middleware: ['session'] });
 
@@ -101,18 +101,22 @@ onMounted(async () => {
   await load();
   if (!ready.value || !microsoftLinked.value || route.query.notice !== 'MICROSOFT_PRIVACY_VERIFIED') return;
   const purpose = route.query.action;
-  if (purpose === 'export' || purpose === 'erasure') await select(purpose);
+  if (purpose === 'erasure') {
+    const id = microsoftOperation(route.query.erasure_case);
+    if (id) await select('erasure', id);
+    else error.value = t('privacy.expired');
+  } else if (purpose === 'export') await select(purpose);
   else if (purpose === 'set_password' && !hasPassword.value) await select('set_microsoft_password');
 });
 
-async function select(next: Action) {
+async function select(next: Action, existingCase?: string) {
   await run(async current => {
     action.value = next;
     preview.value = null;
     caseId.value = '';
     notice.value = '';
     if (next === 'erasure') {
-      const { id } = await api.openAccount(next);
+      const id = existingCase ?? (await api.openAccount(next)).id;
       if (!current()) return;
       const summary = await api.previewErasure(id);
       if (!current()) return;
@@ -135,8 +139,12 @@ async function verifyMicrosoft() {
   const selected = action.value;
   const purpose = selected === 'set_microsoft_password' ? 'set_password' : selected;
   if (purpose !== 'export' && purpose !== 'erasure' && purpose !== 'set_password') return;
+  const erasure_case = caseId.value;
+  if (purpose === 'erasure' && !erasure_case) return;
   await run(async current => {
-    const url = await microsoft.start({ flow: 'privacy_reauth', purpose });
+    const url = await microsoft.start(purpose === 'erasure'
+      ? { flow: 'privacy_reauth', purpose, erasure_case }
+      : { flow: 'privacy_reauth', purpose });
     if (current()) window.location.assign(url);
   });
 }

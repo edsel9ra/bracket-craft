@@ -1,10 +1,10 @@
 import type { ManagementAction } from '~/utils/totp';
 
 type MailPurpose = 'login' | 'link';
-type PrivacyPurpose = 'export' | 'erasure' | 'set_password';
 type StartProof =
   | { flow: 'totp_reauth'; purpose: ManagementAction }
-  | { flow: 'privacy_reauth'; purpose: PrivacyPurpose };
+  | { flow: 'privacy_reauth'; purpose: 'export' | 'set_password' }
+  | { flow: 'privacy_reauth'; purpose: 'erasure'; erasure_case: string };
 
 export function useMicrosoft() {
   const { request } = useApi();

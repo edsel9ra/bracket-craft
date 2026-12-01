@@ -51,6 +51,7 @@ class MicrosoftStartRequest(BaseModel):
     flow: Literal["login", "link", "totp_reauth", "privacy_reauth"] = "login"
     redirect: str | None = Field(default=None, max_length=1024)
     purpose: Literal["setup", "replacement", "regenerate", "disable", "set_password", "export", "erasure"] | None = None
+    erasure_case: UUID | None = None
 
     @model_validator(mode="after")
     def validate_purpose(self):
@@ -60,6 +61,8 @@ class MicrosoftStartRequest(BaseModel):
         }.get(self.flow, {None})
         if self.purpose not in expected:
             raise ValueError("Propósito inválido para el flujo")
+        if self.erasure_case is not None and (self.flow, self.purpose) != ("privacy_reauth", "erasure"):
+            raise ValueError("Expediente no válido para el flujo")
         return self
 
 
@@ -88,6 +91,7 @@ class Attempt:
     nonce: str
     verifier: str
     expires: float
+    erasure_case: str | None = None
 
 
 def digest(value: str) -> str:
@@ -164,6 +168,7 @@ async def microsoft_start(
         payload.flow, validate_return_destination(payload.redirect), payload.purpose,
         str(user) if session else None, str(session) if session else None,
         nonce, verifier, datetime.now(UTC).timestamp() + ATTEMPT_TTL,
+        erasure_case=str(payload.erasure_case) if payload.erasure_case else None,
     )
     try:
         redis = get_redis_client()
@@ -280,8 +285,9 @@ async def _proof(
     else:
         accepted = await db.scalar(text("SELECT public.privacy_record_microsoft_proof(:session, :subject, :purpose)"), params)
         if accepted:
+            extra = {"erasure_case": attempt.erasure_case} if attempt.erasure_case else {}
             return _redirect(settings, "/account/privacy", notice="MICROSOFT_PRIVACY_VERIFIED",
-                             action=attempt.purpose or "")
+                             action=attempt.purpose or "", **extra)
     return _error(settings, INVALID, attempt)
 
 
