@@ -146,6 +146,17 @@ async def send_google_sign_in_reminder_email(recipient: str) -> None:
     )
 
 
+async def send_microsoft_sign_in_reminder_email(recipient: str) -> None:
+    await _send_account_email(
+        recipient,
+        "Tu cuenta de Bracket Craft entra con Microsoft",
+        "Alguien pidió recuperar la contraseña de tu cuenta de Bracket Craft.\n\n"
+        "Tu cuenta no tiene contraseña: entra con el botón «Continuar con Microsoft» "
+        "de la pantalla de acceso.\n\n"
+        "Si no lo pediste, ignora este mensaje.",
+    )
+
+
 async def send_password_changed_email(recipient: str, changed_at: datetime) -> None:
     await _send_account_email(
         recipient,

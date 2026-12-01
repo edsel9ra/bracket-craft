@@ -20,6 +20,7 @@ from app.core.email import (
     send_email_verification_email,
     send_google_sign_in_reminder_email,
     send_microsoft_confirmation_email,
+    send_microsoft_sign_in_reminder_email,
     send_password_changed_email,
     send_password_reset_email,
 )
@@ -60,6 +61,8 @@ async def _send_reset_request(db, job) -> None:
             raise
     elif issued["outcome"] == "google_reminder":
         await send_google_sign_in_reminder_email(issued["recipient"])
+    elif issued["outcome"] == "microsoft_reminder":
+        await send_microsoft_sign_in_reminder_email(issued["recipient"])
 
 
 async def _send_changed_notice(db, job) -> None:

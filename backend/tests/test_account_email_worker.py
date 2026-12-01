@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import logging
 import smtplib
+from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 
+from app.core import email as email_service
 from app.modules.identity.password_recovery import token_hash
 from app.workers import account_email
 from tests import test_password_recovery_endpoints as shared
@@ -19,6 +22,41 @@ client = shared.client
 sent = shared.sent
 create_user = shared.create_user
 run_worker = shared.run_worker
+
+
+@pytest.mark.parametrize("providers, expected", [
+    (("microsoft",), "Continuar con Microsoft"),
+    (("google", "microsoft"), "Continuar con Google"),
+    ((), None),
+])
+async def test_forgot_worker_reminds_account_of_a_linked_provider(
+    client, db_session, database_admin_url, monkeypatch, providers, expected,
+):
+    admin = await shared.connect(database_admin_url)
+    address = f"forgot-{uuid4().hex}@example.com"
+    user = await admin.fetchval("INSERT INTO users (email, full_name) VALUES ($1, 'Forgot') RETURNING id", address)
+    try:
+        await admin.executemany(
+            "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, $2, $3)",
+            [(user, provider, uuid4().hex) for provider in providers],
+        )
+        messages = []
+
+        async def send(recipient, _subject, body):
+            if recipient == address:
+                messages.append(body)
+
+        monkeypatch.setattr(email_service, "_send_account_email", send)
+        assert (await client.post("/api/v1/auth/password/forgot", json={"email": address})).status_code == 202
+        await run_worker(db_session)
+        if expected is None:
+            assert messages == []
+        else:
+            assert len(messages) == 1 and expected in messages[0]
+    finally:
+        await db_session.rollback()
+        await admin.execute("DELETE FROM users WHERE id = $1", user)
+        await admin.close()
 
 
 async def pending_targets(db, token: str) -> int:
