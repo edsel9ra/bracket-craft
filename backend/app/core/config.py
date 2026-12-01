@@ -176,7 +176,7 @@ class Settings(BaseSettings):
                 self.google_audience = self.google_client_id
             if self.google_audience != self.google_client_id:
                 raise ValueError("GOOGLE_AUDIENCE debe coincidir con GOOGLE_CLIENT_ID")
-        if self.microsoft_redirect_uri is not None:
+        if self.microsoft_oauth_enabled:
             redirect = urlparse(self.microsoft_redirect_uri)
             allowed_schemes = {"http", "https"} if environment in DEVELOPMENT_ENVS else {"https"}
             if (redirect.scheme not in allowed_schemes or not redirect.hostname
