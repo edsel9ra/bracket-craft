@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -61,6 +61,13 @@ class MicrosoftStartRequest(BaseModel):
         if self.purpose not in expected:
             raise ValueError("Propósito inválido para el flujo")
         return self
+
+
+class MicrosoftMailRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    operation: UUID
+    email: EmailStr | None = Field(default=None, max_length=255)
 
 
 @dataclass(frozen=True, repr=False)
@@ -160,6 +167,32 @@ async def microsoft_start(
     _cookie(response, settings, STATE_COOKIE, state, ATTEMPT_TTL)
     response.headers["Cache-Control"] = "no-store"
     return {"authorization_url": authorization_url(settings, state=state, nonce=nonce, verifier=verifier)}
+
+
+@router.post("/email/request", status_code=202)
+async def request_microsoft_mail(
+    payload: MicrosoftMailRequest, request: Request,
+    user: UUID | None = Depends(get_optional_current_user_id), db: AsyncSession = Depends(get_db),
+) -> Response:
+    settings = get_settings()
+    headers = {"Cache-Control": "no-store"}
+    if not settings.microsoft_oauth_enabled or not settings.microsoft_onboarding_enabled:
+        raise HTTPException(503, detail={"code": UNAVAILABLE}, headers=headers)
+    await _limit(request, settings, user)
+    browser = request.cookies.get(MAIL_COOKIE)
+    session = _presented_session(request, settings) if payload.email is None and user is not None else None
+    if not browser or (payload.email is None and session is None):
+        raise HTTPException(400, detail={"code": "MICROSOFT_MAIL_INVALID"}, headers=headers)
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        retry = await db.scalar(text("SELECT public.enqueue_microsoft_mail(:op, :browser, :session, :email)"),
+                                {"op": payload.operation, "browser": digest(browser),
+                                 "session": session, "email": payload.email})
+    if retry is None:
+        raise HTTPException(400, detail={"code": "MICROSOFT_MAIL_INVALID"}, headers=headers)
+    if retry:
+        raise HTTPException(429, detail={"code": "RATE_LIMITED"}, headers=headers | {"Retry-After": str(retry)})
+    return Response(status_code=202, headers=headers)
 
 
 async def _new_session(

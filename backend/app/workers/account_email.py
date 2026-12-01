@@ -19,6 +19,7 @@ from app.core.database import SessionFactory
 from app.core.email import (
     send_email_verification_email,
     send_google_sign_in_reminder_email,
+    send_microsoft_confirmation_email,
     send_password_changed_email,
     send_password_reset_email,
 )
@@ -98,6 +99,30 @@ async def _process_verification_job(db, job) -> None:
         logger.warning("No se pudo finalizar el correo de cuenta %s (%s)", job["id"], type(exc).__name__)
 
 
+async def _process_microsoft_job(db, job) -> None:
+    attempt = {"id": job["id"], "attempt": job["attempts"]}
+    failed = False
+    try:
+        token = secrets.token_urlsafe(32)
+        async with db.begin():
+            issued = (await db.execute(
+                text("SELECT * FROM public.issue_microsoft_mail(:id, :attempt, :digest)"),
+                attempt | {"digest": verification_token_hash(token)},
+            )).mappings().one_or_none()
+        if issued is not None:
+            url = f"{get_settings().frontend_base_url.rstrip('/')}/email/microsoft#{token}"
+            await send_microsoft_confirmation_email(issued["recipient"], url, issued["expires_at"])
+    except Exception as exc:
+        failed = True
+        logger.warning("No se pudo enviar el correo de cuenta %s (%s)", job["id"], type(exc).__name__)
+    try:
+        async with db.begin():
+            await db.execute(text("SELECT public.finish_microsoft_mail(:id, :attempt, :failed)"),
+                             attempt | {"failed": failed})
+    except Exception as exc:
+        logger.warning("No se pudo finalizar el correo de cuenta %s (%s)", job["id"], type(exc).__name__)
+
+
 async def process_account_email_jobs(session_factory: Callable[[], Any] = SessionFactory) -> int:
     async with session_factory() as db:
         async with db.begin():
@@ -106,6 +131,9 @@ async def process_account_email_jobs(session_factory: Callable[[], Any] = Sessio
                 {"limit": ACCOUNT_EMAIL_BATCH_LIMIT},
             )).mappings().all()
         for job in jobs:
+            if job["kind"] == "microsoft_confirmation":
+                await _process_microsoft_job(db, job)
+                continue
             if job["kind"] in VERIFICATION_JOB_KINDS:
                 await _process_verification_job(db, job)
                 continue
