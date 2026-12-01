@@ -1,6 +1,6 @@
 # Spec 056 — Crear y cambiar entre organizaciones (F21)
 
-Estado: aprobada el 2026-11-30 («Apruebo la spec 056»). DA-1–DA-4 resueltas el 2026-11-30 («Todas (a)»).
+Estado: implementada y aceptada el 2026-12-01 («Acepto la 056»). Aprobada el 2026-11-30 («Apruebo la spec 056»). DA-1–DA-4 resueltas el 2026-11-30 («Todas (a)»). Plan y tareas aprobados el 2026-12-01 («Apruebo el plan y las tareas.»).
 
 ## Decisiones del usuario (2026-11-30)
 
