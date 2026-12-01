@@ -70,6 +70,14 @@ class MicrosoftMailRequest(BaseModel):
     email: EmailStr | None = Field(default=None, max_length=255)
 
 
+class MicrosoftMailConfirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(pattern=r"^[a-zA-Z0-9_-]{43}$")
+    purpose: Literal["login", "link"]
+    confirmed: Literal[True]
+
+
 @dataclass(frozen=True, repr=False)
 class Attempt:
     flow: str
@@ -198,6 +206,15 @@ async def request_microsoft_mail(
 async def _new_session(
     db: AsyncSession, settings: Settings, user: UUID, destination: str | None, presented: UUID | None,
 ) -> RedirectResponse:
+    token, next_path = await _open_session(db, user, destination, presented)
+    response = _redirect(settings, "/auth/callback", next=next_path)
+    set_auth_cookie(response, token)
+    return response
+
+
+async def _open_session(
+    db: AsyncSession, user: UUID, destination: str | None, presented: UUID | None,
+) -> tuple[str, str]:
     await set_rls_context(db, None, user)
     organizations = ordered_organizations(
         (await db.execute(text("SELECT id, name FROM list_user_organizations()"))).mappings().all()
@@ -208,9 +225,43 @@ async def _new_session(
             UPDATE public.user_sessions SET revoked_at = CURRENT_TIMESTAMP
             WHERE id = :session AND revoked_at IS NULL
         """), {"session": presented})
-    response = _redirect(settings, "/auth/callback", next=destination or ("/workspace" if organizations else "/organization"))
-    set_auth_cookie(response, token)
-    return response
+    return token, destination or ("/workspace" if organizations else "/organization")
+
+
+@router.post("/email/confirm")
+async def confirm_microsoft_mail(
+    payload: MicrosoftMailConfirmation, request: Request, response: Response,
+    user: UUID | None = Depends(get_optional_current_user_id), db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    settings = get_settings()
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if not settings.microsoft_oauth_enabled or not settings.microsoft_onboarding_enabled:
+        raise HTTPException(503, detail={"code": UNAVAILABLE}, headers=headers)
+    await _limit(request, settings, user)
+    browser = request.cookies.get(MAIL_COOKIE)
+    session = _presented_session(request, settings)
+    if not browser or (payload.purpose == "link" and (user is None or session is None)):
+        raise HTTPException(400, detail={"code": "MICROSOFT_MAIL_INVALID"}, headers=headers)
+    token = None
+    async with db.begin():
+        await set_rls_context(db, None, user)
+        result = (await db.execute(text("""
+            SELECT * FROM public.confirm_microsoft_mail(:browser, :session, :digest, :purpose)
+        """), {"browser": digest(browser), "session": session if payload.purpose == "link" else None,
+               "digest": digest(payload.token), "purpose": payload.purpose})).mappings().one_or_none()
+        if result is not None and result["outcome"] == "login":
+            token, destination = await _open_session(db, result["account_id"], result["destination"], session)
+            next_path = f"/auth/callback?{urlencode({'next': destination})}"
+    if result is None:
+        raise HTTPException(400, detail={"code": "MICROSOFT_MAIL_INVALID"}, headers=headers)
+    if result["outcome"] == "conflict":
+        raise HTTPException(409, detail={"code": "MICROSOFT_MAIL_CONFLICT"}, headers=headers)
+    response.headers.update(headers)
+    response.delete_cookie(MAIL_COOKIE, path=COOKIE_PATH)
+    if token is not None:
+        set_auth_cookie(response, token)
+        return {"next": next_path}
+    return {"next": "/account/microsoft?notice=MICROSOFT_LINKED"}
 
 
 async def _proof(

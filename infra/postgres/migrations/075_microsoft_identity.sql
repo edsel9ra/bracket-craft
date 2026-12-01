@@ -177,7 +177,7 @@ END;
 $$;
 
 CREATE FUNCTION public.confirm_microsoft_mail(
-    p_browser TEXT, p_session UUID, p_digest TEXT
+    p_browser TEXT, p_session UUID, p_digest TEXT, p_purpose TEXT
 )
 RETURNS TABLE (outcome TEXT, account_id UUID, destination TEXT)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
@@ -187,7 +187,7 @@ DECLARE
 BEGIN
     SELECT id INTO v_id FROM public.microsoft_mail_operations WHERE digest = p_digest;
     v_op := public.lock_microsoft_mail(v_id, p_browser, p_session);
-    IF v_op.id IS NULL OR v_op.digest IS DISTINCT FROM p_digest THEN
+    IF v_op.id IS NULL OR v_op.digest IS DISTINCT FROM p_digest OR v_op.purpose IS DISTINCT FROM p_purpose THEN
         RETURN;
     END IF;
     DELETE FROM public.microsoft_mail_operations WHERE id = v_op.id;
@@ -203,6 +203,9 @@ BEGIN
             RETURNING id INTO v_id;
         ELSE
             v_id := v_op.user_id;
+            UPDATE public.users SET email_verified_at = clock_timestamp(),
+                email_verification_source = 'verification_link'
+            WHERE id = v_id AND email_verified_at IS NULL;
         END IF;
         INSERT INTO public.auth_identities (user_id, provider, provider_subject)
         VALUES (v_id, 'microsoft', v_op.subject);
@@ -237,11 +240,11 @@ $$;
 REVOKE ALL ON FUNCTION public.lock_microsoft_mail(UUID, TEXT, UUID),
     public.begin_microsoft_mail(TEXT, TEXT, TEXT, TEXT, UUID),
     public.enqueue_microsoft_mail(UUID, TEXT, UUID, TEXT), public.issue_microsoft_mail(UUID, INT, TEXT),
-    public.finish_microsoft_mail(UUID, INT, BOOLEAN), public.confirm_microsoft_mail(TEXT, UUID, TEXT),
+    public.finish_microsoft_mail(UUID, INT, BOOLEAN), public.confirm_microsoft_mail(TEXT, UUID, TEXT, TEXT),
     public.purge_microsoft_mail(INT, BOOLEAN) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.begin_microsoft_mail(TEXT, TEXT, TEXT, TEXT, UUID),
     public.enqueue_microsoft_mail(UUID, TEXT, UUID, TEXT), public.issue_microsoft_mail(UUID, INT, TEXT),
-    public.finish_microsoft_mail(UUID, INT, BOOLEAN), public.confirm_microsoft_mail(TEXT, UUID, TEXT),
+    public.finish_microsoft_mail(UUID, INT, BOOLEAN), public.confirm_microsoft_mail(TEXT, UUID, TEXT, TEXT),
     public.purge_microsoft_mail(INT, BOOLEAN) TO bracket_app;
 
 ALTER TABLE public.account_security_events
