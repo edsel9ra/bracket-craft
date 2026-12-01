@@ -30,16 +30,18 @@ function compile(component: string, globals: Record<string, unknown>, children: 
 }
 
 test('the shared slug field keeps a separator while typing and trims a trailing separator on blur', async () => {
-  let input: vue.VNode['props'] = null;
+  const inputs: NonNullable<vue.VNode['props']>[] = [];
   const field = vue.defineComponent({ setup(_, { attrs, slots }) {
     return () => {
       const rendered = slots.default?.({ id: attrs['for-id'] });
-      if (attrs['for-id'] === 'organization-slug') input = rendered?.[0]?.props ?? null;
+      const props = rendered?.[0]?.props;
+      if (attrs['for-id'] === 'organization-slug' && props) inputs.push(props);
       return rendered;
     };
   } });
   const component = compile('OrganizationFields', {}, { '~/components/ui/FormField.vue': field });
   await renderToString(vue.createSSRApp(component, { name: '', slug: '', nameError: null, slugError: null }));
+  const [input] = inputs;
   assert.ok(input);
   const target = { value: '' };
   for (const character of 'mi-club') {
@@ -52,4 +54,19 @@ test('the shared slug field keeps a separator while typing and trims a trailing 
   assert.equal(target.value, 'mi-club-');
   input.onBlur({ target });
   assert.equal(target.value, 'mi-club');
+});
+
+test('the organization selector distinguishes identical names without changing the selected UUID', async () => {
+  const auth = {
+    organizationId: 'second',
+    organizations: [
+      { id: 'first', name: 'Mi Club', slug: 'mi-club' },
+      { id: 'second', name: 'Mi Club', slug: 'mi-club-norte' },
+    ],
+  };
+  const selector = compile('OrganizationSelect', { useAuthStore: () => auth });
+  const html = await renderToString(vue.createSSRApp(selector, { disabled: false }));
+  assert.match(html, /<option value="first">Mi Club \(mi-club\)\s*<\/option>/);
+  assert.match(html, /<select value="second"/);
+  assert.match(html, /<option value="second">Mi Club \(mi-club-norte\)\s*<\/option>/);
 });
