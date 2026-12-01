@@ -165,7 +165,7 @@ async def google_email(database_admin_url):
 
 
 async def test_forgot_answers_the_same_for_every_kind_of_email(
-    client, db_session, sent, caplog, inactive_email, google_email,
+    google_email, client, db_session, sent, caplog, inactive_email,
 ):
     _, local = await create_user(db_session)
     google = google_email
