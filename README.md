@@ -125,6 +125,14 @@ pnpm install
 pnpm dev
 ```
 
+## Acceso con Microsoft (F22)
+
+Con Microsoft configurado, el login ofrece «Continuar con Microsoft» para cuentas de trabajo, educativas y personales. El alta y la vinculación desde **Cuenta → Privacidad → Cuenta de Microsoft** exigen confirmar el enlace de Bracket Craft en el mismo navegador. Reentrar usa la identidad vinculada, nunca una coincidencia de correo; si hay TOTP, sigue siendo obligatorio.
+
+Solo la API recibe `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_REDIRECT_URI` (ruta exacta `{API pública}/api/v1/auth/microsoft/callback`) y `MICROSOFT_ONBOARDING_ENABLED`. Sin las credenciales y el retorno no se ofrece Microsoft. El interruptor de alta y vinculación está apagado por defecto; no corta el acceso de cuentas ya vinculadas.
+
+Despliegue: **075 → 076 → 077 → worker → API → frontend**. Consulta el [runbook de Microsoft](docs/despliegue-identidad-microsoft.md) para activar y revertir el onboarding sin interrumpir cuentas existentes.
+
 ## Acceso con Google
 
 El acceso con Google usa **solo el flujo de redirección con código**: el navegador recibe la dirección del proveedor, el código se canjea en el servidor y la sesión se entrega con la cookie existente. Ningún token del proveedor pasa por el navegador.
