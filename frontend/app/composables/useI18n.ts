@@ -1058,6 +1058,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'organization.additional.rateLimited': 'Has alcanzado el límite de intentos. Vuelve a intentarlo más tarde.',
     'organization.additional.unavailable': 'No se puede crear otra organización en este momento. Comprueba la lista de organizaciones antes de volver a intentarlo.',
     'organization.additional.created': 'Organización creada.',
+    'organization.additional.open': 'Abrir la nueva organización',
+    'organization.additional.openError': 'La organización se creó, pero no se pudo abrir. Vuelve a intentar abrirla.',
 
     'workspace.private': 'Workspace privado',
     'workspace.activeOperation': 'Operación activa',
@@ -3106,6 +3108,8 @@ const messages: Record<Locale, Record<string, string>> = {
     'organization.additional.rateLimited': 'You have reached the attempt limit. Try again later.',
     'organization.additional.unavailable': 'You cannot create another organization right now. Check your organization list before trying again.',
     'organization.additional.created': 'Organization created.',
+    'organization.additional.open': 'Open the new organization',
+    'organization.additional.openError': 'The organization was created but could not be opened. Try opening it again.',
 
     'workspace.private': 'Private workspace',
     'workspace.activeOperation': 'Active operation',

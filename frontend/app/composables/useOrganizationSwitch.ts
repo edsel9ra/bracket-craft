@@ -10,9 +10,10 @@ export function useOrganizationSwitch() {
   const switchingOrganization = shallowRef(false);
   const organizationError = shallowRef<string | null>(null);
 
-  async function switchOrganization(nextOrganizationId: string) {
+  async function switchOrganization(nextOrganizationId: string, { openCurrent = false } = {}) {
     const previousOrganizationId = auth.organizationId;
-    if (switchingOrganization.value || !nextOrganizationId || nextOrganizationId === previousOrganizationId) return;
+    if (switchingOrganization.value || !nextOrganizationId) return false;
+    if (nextOrganizationId === previousOrganizationId && !openCurrent) return true;
 
     switchingOrganization.value = true;
     organizationError.value = null;
@@ -24,8 +25,9 @@ export function useOrganizationSwitch() {
       if (route.path === '/workspace') {
         await tournamentsStore.load();
       } else {
-        await navigateTo('/workspace');
+        if (await navigateTo('/workspace') === false) throw new Error(t('shell.organizationSwitchError'));
       }
+      return true;
     } catch (cause) {
       if (isTotpRequired(cause)) {
         if (route.path === '/account/totp') {
@@ -34,20 +36,21 @@ export function useOrganizationSwitch() {
             await navigateTo({ path: route.path, query }, { replace: true });
           }
         } else {
-          await navigateTo(totpRedirect('/account/totp', route.path === '/workspace' ? route.fullPath : '/workspace'));
+          if (await navigateTo(totpRedirect('/account/totp', route.path === '/workspace' ? route.fullPath : '/workspace')) === false) return false;
         }
-        return;
+        return true;
       }
       if (isUnauthorized(cause) || isNotFound(cause)) {
         await auth.logout();
         await navigateTo({ path: '/login', query: { redirect: safeInternalRedirect(route.fullPath, '/workspace') } });
-        return;
+        return false;
       }
 
       auth.organizationId = previousOrganizationId;
       await auth.verifyWorkspace().catch(() => undefined);
       organizationError.value = errorMessage(cause, t('shell.organizationSwitchError'));
       if (route.path === '/workspace') await tournamentsStore.load().catch(() => undefined);
+      return false;
     } finally {
       switchingOrganization.value = false;
     }

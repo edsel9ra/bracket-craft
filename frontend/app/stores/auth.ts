@@ -259,6 +259,17 @@ export const useAuthStore = defineStore('auth', () => {
     return organization;
   }
 
+  async function refreshOrganizationList(created: OrganizationSummary) {
+    const version = sessionVersion.value;
+    if (!organizations.value.some(({ id }) => id === created.id)) {
+      organizations.value = [...organizations.value, created];
+    }
+    const result = await request<OrganizationSummary[]>('/organizations');
+    if (sessionVersion.value === version && result.some(({ id }) => id === created.id)) {
+      organizations.value = result;
+    }
+  }
+
   async function verifyWorkspace() {
     if (!userId.value) throw new Error(t('error.authRequired'));
     if (!organizationId.value) await loadOrganizations();
@@ -300,6 +311,7 @@ export const useAuthStore = defineStore('auth', () => {
     googleLinkStatus,
     linkGoogle,
     createOrganization,
+    refreshOrganizationList,
     verifyWorkspace,
     loadOrganizations,
     loadAccess,
