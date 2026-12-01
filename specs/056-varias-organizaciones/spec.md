@@ -1,6 +1,15 @@
 # Spec 056 — Crear y cambiar entre organizaciones (F21)
 
-Estado: borrador — pendiente de aclaración y aprobación.
+Estado: Borrador — decisiones resueltas, pendiente de aprobación.
+
+## Decisiones del usuario (2026-11-30)
+
+El usuario respondió «Todas (a)»:
+
+- **DA-1 = (a).** Cualquier titular con sesión válida y membresía activa en una organización activa puede crear otra, sin exigir un rol privilegiado en la anterior.
+- **DA-2 = (a).** El alta adicional no exige activar el factor; se aplica la 054 antes de ejercer el nuevo rol de propietario.
+- **DA-3 = (a).** Tras el alta se selecciona la organización nueva y se continúa a su Workspace o a la configuración de TOTP si procede.
+- **DA-4 = (a).** Se limita la frecuencia del alta adicional por cuenta y por IP, sin cuota total de organizaciones.
 
 ## Contexto y objetivo
 
@@ -15,14 +24,14 @@ La 013 permite crear una primera organización con la cuenta autenticada y asign
 
 ## Roles y visibilidad
 
-- **Titular autenticado:** ve sus propias organizaciones activas con membresía activa. La habilitación para crear otra se decide en DA-1 y no concede acceso a organizaciones ajenas.
+- **Titular autenticado:** ve sus propias organizaciones activas con membresía activa. Puede crear otra sin requerir un rol privilegiado en las anteriores; el alta no concede acceso a organizaciones ajenas.
 - **Propietario de la organización nueva:** es el titular que la crea; recibe permisos solo en esa organización y se aplica la política de segundo factor de la 054.
 - **Miembros de las organizaciones anteriores:** conservan membresías y permisos; no adquieren acceso a la nueva organización por compartir al creador.
 - **Administración de plataforma y público:** no ganan capacidades ni campos públicos por este cambio.
 
 ## Historias de usuario
 
-- **HU-1.** Como titular elegible que ya pertenece a una organización, quiero crear otra con mi cuenta para administrarlas sin cuentas duplicadas.
+- **HU-1.** Como titular con una membresía activa, quiero crear otra organización con mi cuenta para administrarlas sin cuentas duplicadas.
 - **HU-2.** Como persona con varios roles en distintas organizaciones, quiero entrar en la que elija sin mezclar permisos, datos ni notificaciones.
 - **HU-3.** Como titular impedido de ejercer un rol privilegiado por el segundo factor, quiero completar su configuración o cambiar a otra organización donde pueda entrar sin perder la sesión.
 
@@ -33,19 +42,19 @@ La 013 permite crear una primera organización con la cuenta autenticada y asign
 
 ## Requisitos funcionales
 
-- **RF-001.** CUANDO una persona con sesión válida y una organización activa con membresía activa cumpla la condición de DA-1, EL SISTEMA ofrecerá el alta adicional con la misma cuenta. El alta exigirá una acción explícita y solicitará nombre e identificador de la organización.
-- **RF-002.** SI la sesión no es válida, la cuenta no es elegible, falta un requisito de seguridad del alta o se alcanza un límite aplicable, ENTONCES EL SISTEMA rechazará el alta sin crear organización, membresía ni rol. DA-1, DA-2 y DA-4 fijan las condiciones.
+- **RF-001.** CUANDO un titular con sesión válida tenga al menos una membresía activa en una organización activa, EL SISTEMA ofrecerá el alta adicional con la misma cuenta, sin exigir un rol privilegiado en la organización anterior ni que el segundo factor esté activado. El alta exigirá una acción explícita y solicitará nombre e identificador de la organización.
+- **RF-002.** SI la sesión no es válida, la cuenta no cumple la condición de membresía del RF-001 o se alcanza el límite de frecuencia por cuenta o por IP, ENTONCES EL SISTEMA rechazará el alta adicional sin crear organización, membresía ni rol. Los límites de frecuencia no son una cuota total de organizaciones.
 - **RF-003.** CUANDO se confirme un alta válida, EL SISTEMA creará en una sola operación la organización, la membresía activa y el rol de propietario para el titular autenticado, solo en la organización nueva. No copiará datos, miembros ni permisos de las anteriores, ni cambiará sus estados o roles.
 - **RF-004.** SI los datos son inválidos, el identificador ya está ocupado o falla parte del alta, ENTONCES EL SISTEMA no dejará un alta parcial, conservará la organización activa anterior si es válida e indicará cómo corregir o reintentar. Dos solicitudes concurrentes con el mismo identificador, incluso si solo difiere en mayúsculas, no crearán dos organizaciones.
-- **RF-005.** CUANDO termine un alta correcta, EL SISTEMA incluirá la nueva organización en la lista del titular, confirmará el resultado y aplicará el destino decidido en DA-3. El titular podrá elegir después entre destinos autorizados con el selector existente.
+- **RF-005.** CUANDO termine un alta correcta, EL SISTEMA incluirá la organización nueva en la lista del titular, confirmará el resultado y la seleccionará. Si el acceso está autorizado continuará a su Workspace; si falta activar el segundo factor, llevará al titular a la configuración de TOTP para esa organización. El titular podrá elegir después entre destinos autorizados con el selector existente.
 - **RF-006.** CUANDO la persona cambie de organización o restaure la sesión, EL SISTEMA aplicará los permisos del destino, comprobará que el acceso sigue vigente y no mostrará datos ni entregará eventos privados de la organización anterior en el nuevo contexto, aunque llegue una respuesta atrasada. Sin historial válido, conservará la selección inicial en orden estable de la 008; si no existe un destino autorizado, no abrirá el Workspace.
-- **RF-007.** MIENTRAS un rol de propietario o administrador exija configurar el segundo factor, EL SISTEMA impedirá usar el Workspace y el tiempo real privado de esa organización hasta cumplir la 054. La cuenta podrá configurar el factor o cambiar a otra organización en la que tenga acceso conforme a su rol, sin confundir los destinos.
+- **RF-007.** MIENTRAS un rol de propietario o administrador, incluido el de la organización recién creada, exija configurar el segundo factor, EL SISTEMA impedirá usar el Workspace y el tiempo real privado de esa organización hasta cumplir la 054. La cuenta podrá configurar el factor o cambiar a otra organización en la que tenga acceso conforme a su rol, sin confundir los destinos.
 - **RF-008.** EL SISTEMA conservará el registro local, el alta inicial explícita y opcional de la 013, el acceso por invitación y las restricciones de correo de la 053. El alta adicional no verificará el correo, no cambiará credenciales y no alterará cómo se obtiene la lista tras login local, Google o segundo factor.
 
 ## Requisitos no funcionales
 
 - **RNF-001 (aislamiento).** La base de datos mantiene el aislamiento por organización. Ni el rol de aplicación ni la elección del cliente sustituyen la comprobación de la membresía y el rol vigentes. Ninguna organización puede leer ni modificar los datos privados de otra.
-- **RNF-002 (seguridad y privacidad).** El alta conserva la protección de solicitudes autenticadas y no expone correo, estado de verificación, datos del segundo factor, sesiones ni identificadores de membresías ajenas. El nombre y el identificador se manejan con las reglas de visibilidad existentes; no se amplían las proyecciones públicas.
+- **RNF-002 (seguridad y privacidad).** El alta conserva la protección de solicitudes autenticadas y aplica los límites de frecuencia en el servidor, con independencia de la organización seleccionada. No expone correo, estado de verificación, datos del segundo factor, sesiones ni identificadores de membresías ajenas. El nombre y el identificador se manejan con las reglas de visibilidad existentes; no se amplían las proyecciones públicas.
 - **RNF-003 (accesibilidad).** Alta, errores, confirmación y selección son utilizables en ES/EN y con teclado, en temas claro y oscuro, a 390 px y en escritorio. Se comprobará que el foco permite continuar tras un error.
 - **RNF-004 (compatibilidad).** Se verificará que el registro local, el acceso con Google, el alta inicial, las invitaciones y el segundo factor conservan su comportamiento. Se documentará el nuevo recorrido y se completarán los checks aplicables.
 
@@ -68,14 +77,11 @@ El titular ve solo los datos organizativos que el producto ya le muestra como mi
 
 ## Criterios de finalización
 
-1. Con una cuenta que ya es miembro, el alta adicional válida crea exactamente una organización y la relación de propietario en ella; se prueban datos inválidos, identificador duplicado, concurrencia y denegaciones según DA-1, DA-2 y DA-4 (RF-001–RF-004).
-2. La organización aparece en la lista y se aplica DA-3; se prueban el cambio en ambos sentidos, la reentrada con historial válido o inválido, una membresía retirada y la ausencia de datos o eventos cruzados (RF-005–RF-006, RNF-001–RNF-002).
-3. Se prueba el rol de propietario sin segundo factor y el cambio a un destino compatible; no se abre acceso privilegiado ni tiempo real privado antes de cumplir la 054. No hay regresiones en correo, registro, Google, alta inicial ni invitaciones (RF-007–RF-008, RNF-004).
+1. Con una cuenta que ya es miembro sin rol privilegiado, el alta adicional válida crea exactamente una organización y la relación de propietario en ella. Se prueban el rechazo sin sesión válida o sin membresía activa para el alta adicional, cada límite de frecuencia por separado, los datos inválidos, el identificador duplicado y la concurrencia (RF-001–RF-004, RNF-002).
+2. La organización nueva aparece en la lista y queda seleccionada; se prueban el cambio en ambos sentidos, la reentrada con historial válido o inválido, una membresía retirada y la ausencia de datos o eventos cruzados (RF-005–RF-006, RNF-001–RNF-002).
+3. Un titular sin segundo factor puede completar el alta y se le dirige a activar TOTP; se comprueba el cambio desde allí a un destino compatible y que no se abre acceso privilegiado ni tiempo real privado antes de cumplir la 054. No hay regresiones en correo, registro, Google, alta inicial ni invitaciones (RF-001, RF-005, RF-007–RF-008, RNF-004).
 4. Se verifican los estados de alta y selector en ES/EN, teclado, ambos temas y móvil/escritorio; se actualiza la documentación y pasan los checks aplicables (RNF-003–RNF-004).
 
 ## Dudas abiertas
 
-- **DA-1 — [NECESITA ACLARACIÓN] ¿Quién puede crear otra organización?** (a) Cualquier titular autenticado con membresía activa, sin exigir un rol privilegiado en la organización anterior (**recomendado**: crear no concede poder sobre esa organización); (b) solo quien ya sea propietario en alguna organización; (c) propietarios y administradores de alguna organización.
-- **DA-2 — [NECESITA ACLARACIÓN] ¿Cuándo se exige TOTP para el alta adicional?** (a) Al intentar ejercer el rol nuevo, con la misma barrera de la 054, sin bloquear el alta (**recomendado**: conserva la regla existente del alta inicial); (b) exigir que el factor esté activado antes de confirmar el alta adicional; (c) exigir además un código TOTP reciente al confirmar cada alta adicional. Ninguna opción cambia el alta inicial.
-- **DA-3 — [NECESITA ACLARACIÓN] ¿Qué organización queda seleccionada tras el alta?** (a) Seleccionar la nueva y continuar a su Workspace o a la configuración de TOTP si procede (**recomendado**: sigue el alta inicial); (b) mantener la anterior y ofrecer «Ir a la nueva»; (c) pedir que el titular elija entre ambas al confirmar el resultado.
-- **DA-4 — [NECESITA ACLARACIÓN] ¿Cómo se limita el alta adicional?** (a) Límite de frecuencia por cuenta e IP sin cuota total de organizaciones (**recomendado**); (b) límite de frecuencia y cuota total fija de organizaciones adicionales creadas por cuenta; (c) límite de frecuencia y cuota total ampliable por la plataforma. Si se elige una cuota se deberá concretar su valor y qué organizaciones cuentan antes de aprobar la spec.
+Ninguna. DA-1–DA-4 están resueltas (ver «Decisiones del usuario»).
