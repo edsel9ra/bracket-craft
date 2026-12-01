@@ -114,7 +114,10 @@ test('054 review: role gates retain the internal destination through enrollment 
     const totpUtils = await import('../app/utils/totp.ts');
     const middleware = runInNewContext(ts.transpile(source), {
       ...totpUtils, safeInternalRedirect, defineNuxtRouteMiddleware: (fn: unknown) => fn,
-      useAuthStore: () => ({ userId: 'user', logout: () => assert.fail('unexpected logout') }),
+      useAuthStore: () => ({
+        userId: 'user', captureOrganizationContext: () => () => true,
+        logout: () => assert.fail('unexpected logout'),
+      }),
       useApi: () => ({ organizationId: { value: 'org' }, request: async () => { throw denied; } }),
       navigateTo: (route: unknown) => routes.push(route),
     });

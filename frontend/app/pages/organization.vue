@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import Button from '~/components/ui/Button.vue';
 import Surface from '~/components/ui/Surface.vue';
-import FormField from '~/components/ui/FormField.vue';
-import { organizationCreationErrorKey } from '~/utils/organizationCreation';
+import OrganizationFields from '~/components/OrganizationFields.vue';
+import { normalizeOrganizationSlug, organizationCreationErrorKey } from '~/utils/organizationCreation';
 import { safeInternalRedirect } from '~/utils/navigation';
 
 definePageMeta({ middleware: ['session'] });
@@ -31,22 +31,6 @@ const normalizedSlug = computed(() => normalizeOrganizationSlug(slug.value));
 const formTouched = ref(false);
 const nameError = computed(() => formTouched.value && !name.value.trim() ? t('validation.required') : null);
 const slugError = computed(() => formTouched.value && !slug.value.trim() ? t('validation.required') : (formTouched.value && normalizedSlug.value.length < 2 ? t('validation.minLength', { min: 2 }) : null));
-
-function normalizeOrganizationSlug(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 100);
-}
-
-function onSlugInput(event: Event) {
-  const input = event.target as HTMLInputElement;
-  slug.value = normalizeOrganizationSlug(input.value);
-}
 
 function failureCode(cause: unknown): string | null {
   const data = (cause as { data?: { code?: unknown } } | undefined)?.data;
@@ -116,40 +100,7 @@ onMounted(() => {
       <p v-if="notice" class="form-notice" role="status" aria-live="polite">{{ notice }}</p>
 
       <form class="organization-form" :aria-busy="submitting" novalidate @submit.prevent="submit">
-        <FormField :label="t('organization.name')" :error="nameError || errorMessage" for-id="organization-name">
-          <template #default="{ id, ariaDescribedby, ariaInvalid }">
-            <input
-              :id="id"
-              v-model="name"
-              type="text"
-              autocomplete="organization"
-              minlength="2"
-              maxlength="100"
-              required
-              :aria-invalid="ariaInvalid ? true : undefined"
-              :aria-describedby="ariaDescribedby"
-            />
-          </template>
-        </FormField>
-        <FormField :label="t('organization.slug')" :error="slugError || errorMessage" for-id="organization-slug" :hint="t('organization.slugHelp')">
-          <template #default="{ id, ariaDescribedby, ariaInvalid }">
-            <input
-              :id="id"
-              :value="slug"
-              type="text"
-              pattern="[a-z0-9\-]+"
-              minlength="2"
-              maxlength="100"
-              autocomplete="off"
-              autocapitalize="none"
-              spellcheck="false"
-              required
-              :aria-invalid="ariaInvalid ? true : undefined"
-              :aria-describedby="ariaDescribedby"
-              @input="onSlugInput"
-            />
-          </template>
-        </FormField>
+        <OrganizationFields v-model:name="name" v-model:slug="slug" :name-error="nameError || errorMessage" :slug-error="slugError || errorMessage" />
 
         <Button variant="primary" class="button-primary" type="submit" :disabled="submitting">
           {{ submitting ? t('organization.creating') : t('organization.create') }}
@@ -192,9 +143,6 @@ h1:focus { outline: none; }
 .organization-copy { margin: var(--space-3) 0 0; color: var(--color-muted); line-height: 1.6; }
 .organization-form { display: grid; gap: var(--space-4); margin-top: var(--space-6); }
 label { display: grid; gap: var(--space-2); color: var(--color-muted); font-size: var(--text-sm); }
-input { width: 100%; padding: var(--space-3) var(--space-4); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--color-canvas) 72%, transparent); color: var(--color-ink); }
-input:hover { border-color: var(--color-muted); }
-input:focus { border-color: var(--color-accent); box-shadow: 0 0 0 4px var(--accent-glow); }
 .field-help { color: var(--color-muted); font-size: var(--text-xs); line-height: 1.4; }
 button[type='submit'] { justify-content: center; margin-top: var(--space-1); min-height: 46px; }
 button:disabled { cursor: wait; opacity: 0.6; }

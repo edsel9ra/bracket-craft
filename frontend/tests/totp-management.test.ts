@@ -18,6 +18,52 @@ function loadModule(path: string, globals: Record<string, unknown>) {
   return exports;
 }
 
+test('056: a pending Workspace route aborts when its access result belongs to the previous organization', async () => {
+  const members = { fullPath: '/workspace/members' };
+  for (const staleError of [undefined, { status: 403 }]) {
+    let activeOrganization = 'owner-org';
+    let startAccess!: () => void;
+    const accessStarted = new Promise<void>(resolve => { startAccess = resolve; });
+    let releaseAccess!: () => void;
+    const oldAccess = new Promise<void>(resolve => { releaseAccess = resolve; });
+    const redirects: unknown[] = [];
+    const aborted = Symbol('navigation aborted');
+    const auth = {
+      userId: 'user',
+      captureOrganizationContext() {
+        const organization = activeOrganization;
+        return () => activeOrganization === organization;
+      },
+      async loadAccess() {
+        assert.equal(activeOrganization, 'owner-org');
+        startAccess();
+        await oldAccess;
+        if (staleError) throw staleError;
+        return null;
+      },
+    };
+    const { default: guard } = loadModule('middleware/auth.ts', {
+      useAuthStore: () => auth,
+      useApi: () => ({
+        organizationId: { get value() { return activeOrganization; } },
+        request: async () => {},
+      }),
+      defineNuxtRouteMiddleware: (handler: unknown) => handler,
+      abortNavigation: () => aborted,
+      navigateTo: (target: unknown) => { redirects.push(target); },
+      require: (specifier: string) => ({
+        '~/utils/api': api, '~/utils/navigation': navigation, '~/utils/totp': { isTotpRequired, totpRedirect },
+      })[specifier],
+    }) as { default: (to: typeof members) => Promise<unknown> };
+    const pendingRoute = guard(members);
+    await accessStarted;
+    activeOrganization = 'viewer-org';
+    releaseAccess();
+    assert.equal(await pendingRoute, aborted);
+    assert.deepEqual(redirects, []);
+  }
+});
+
 test('054: an inactive factor can be activated, but a required factor cannot be disabled', () => {
   assert.deepEqual(managementActions(null), []);
   assert.deepEqual(managementActions({ active: false, required: true }), ['setup']);
@@ -65,6 +111,7 @@ test('054 review: enrollment offers a switch from a protected organization to an
   const auth = {
     userId: 'user',
     organizationId: 'A',
+    captureOrganizationContext: () => () => true,
     loadAccess: checkAccess,
     verifyWorkspace: checkAccess,
     logout: () => assert.fail('organization switching must not end the session'),
@@ -120,6 +167,7 @@ test('054 review: switching between protected organizations discards the old cal
   const calendar = '/workspace/tournaments/tournament-in-a/calendar?stage=stage-in-a';
   const auth = {
     organizationId: 'A',
+    captureOrganizationContext: () => () => true,
     async verifyWorkspace() {
       throw { status: 403, data: { code: 'TOTP_REQUIRED' } };
     },
