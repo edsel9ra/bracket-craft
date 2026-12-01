@@ -7,6 +7,7 @@ import { microsoftErrorKey, microsoftOperation } from '~/utils/microsoftAuth';
 import { safeInternalRedirect } from '~/utils/navigation';
 
 const api = useMicrosoft();
+const auth = useAuthStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
@@ -70,6 +71,9 @@ async function confirmMail(purpose: 'login' | 'link') {
     <template v-if="ready">
       <p v-if="!error" ref="result" tabindex="-1">{{ t('microsoft.mail.review') }}</p>
       <Button :busy="busy" @click="confirmMail('login')">{{ t('microsoft.mail.confirmLogin') }}</Button>
+      <Button v-if="auth.userId" variant="secondary" :busy="busy" @click="confirmMail('link')">
+        {{ t('microsoft.mail.confirmLink') }}
+      </Button>
     </template>
     <p v-else-if="sent && !error" ref="result" role="status" tabindex="-1">{{ t('microsoft.mail.sent') }}</p>
     <form v-else-if="operation" class="form-grid" @submit.prevent="requestMail">

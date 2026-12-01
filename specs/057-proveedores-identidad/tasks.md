@@ -36,9 +36,10 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
   - Hecho cuando: `cd frontend && pnpm run lint && pnpm test && pnpm run typecheck` cubre visibilidad habilitada/deshabilitada, retorno seguro, correo, TOTP, errores, foco, eliminación del fragmento y confirmación explícita en ES/EN.
   - Rojo → verde previsto: falta la acción Microsoft y el retorno de correo → queda disponible solo cuando corresponde y no conserva el comprobante en la URL o almacenamiento.
   - Evidencia: `node --test tests/microsoft-login.test.ts`, `ℹ fail 3` → suites Microsoft, Google y TOTP focalizadas: `ℹ pass 22`, `ℹ fail 0`.
-- [ ] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
+- [x] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
   - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck` cubre sin vínculo, vínculo pendiente, éxito, error, prueba reciente en TOTP/Privacidad, contraseña alternativa y salida tras revocar sesión. Las páginas funcionan sin organización.
   - Rojo → verde previsto: Cuenta no dispone de controles Microsoft → vincular y retirar requiere las pruebas previstas y conserva las opciones de Google.
+  - Evidencia: `node --test tests/microsoft-account.test.ts`, `ℹ fail 2` → suites Microsoft y privacidad focalizadas: `ℹ pass 4`, `ℹ fail 0`. La confirmación compartida distingue explícitamente alta y vínculo; el backend comprueba propósito, navegador y sesión.
 - [ ] **T9. Verificar un recorrido en la vista `public` con Microsoft simulado.** RF-001–RF-003, RF-008–RF-009; RNF-001–RNF-004.
   - Hecho cuando: con el override realtime y el entrypoint de pruebas, `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/microsoft-identity.spec.ts --project public && pnpm run e2e:test` comprueba confirmación explícita y reentrada sin duplicar. Registrar tiempos por vista (≤360 s) y total (≤900 s), teclado y evidencia de axe, temas, ES/EN y tamaños; comprobar que el entrypoint se rechaza fuera de desarrollo y no usa un proveedor real.
   - Rojo → verde previsto: el recorrido no puede terminar el alta ni reentrar → un solo recorrido adicional pasa dentro de ambos presupuestos, sin suite ni reintentos nuevos.

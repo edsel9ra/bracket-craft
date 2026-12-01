@@ -10,12 +10,14 @@ export function useMicrosoft() {
   const { request } = useApi();
   const prefix = '/auth/microsoft';
   const post = <T>(path: string, body: object) => request<T>(prefix + path, { method: 'POST', body });
+  const linkStatus = () => request<{ linked: boolean; can_link: boolean }>(prefix + '/link');
   return {
     status: async () => {
       try { return (await request<{ enabled: boolean }>(prefix + '/status')).enabled; }
       catch { return false; }
     },
-    linked: async () => (await request<{ linked: boolean }>(prefix + '/link')).linked,
+    linkStatus,
+    linked: async () => (await linkStatus()).linked,
     start: async (flow: MailPurpose | StartProof, redirect?: string) =>
       (await post<{ authorization_url: string }>('/start', {
         ...(typeof flow === 'string' ? { flow } : flow), ...(redirect ? { redirect } : {}),

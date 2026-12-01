@@ -143,7 +143,8 @@ async def microsoft_link_status(
         text("SELECT EXISTS (SELECT 1 FROM public.auth_identities WHERE user_id = :user AND provider = 'microsoft')"),
         {"user": user},
     )
-    return {"linked": bool(linked)}
+    settings = get_settings()
+    return {"linked": bool(linked), "can_link": settings.microsoft_oauth_enabled and settings.microsoft_onboarding_enabled}
 
 
 @router.post("/start")
@@ -279,7 +280,8 @@ async def _proof(
     else:
         accepted = await db.scalar(text("SELECT public.privacy_record_microsoft_proof(:session, :subject, :purpose)"), params)
         if accepted:
-            return _redirect(settings, "/account/privacy", notice="MICROSOFT_PRIVACY_VERIFIED")
+            return _redirect(settings, "/account/privacy", notice="MICROSOFT_PRIVACY_VERIFIED",
+                             action=attempt.purpose or "")
     return _error(settings, INVALID, attempt)
 
 
