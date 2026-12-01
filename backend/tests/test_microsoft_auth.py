@@ -137,7 +137,7 @@ async def test_link_and_reauth_cannot_cross_sessions(oauth):
     assert "MICROSOFT_IDENTITY_INVALID" in (await callback(client, link, UNLINKED)).headers["Location"]
     state = await start(client, flow="privacy_reauth", purpose="export")
     response = await callback(client, state)
-    assert response.headers["Location"].endswith("/account/privacy?notice=MICROSOFT_PRIVACY_VERIFIED")
+    assert response.headers["Location"].endswith("/account/privacy?notice=MICROSOFT_PRIVACY_VERIFIED&action=export")
     assert get_settings().auth_cookie_name not in response.cookies
     assert await db.fetchval("SELECT purpose FROM privacy_microsoft_proofs") == "export"
     assert await db.fetchval("SELECT count(*) FROM microsoft_mail_operations") == 0
