@@ -2,12 +2,12 @@
 
 Barrido de comportamiento **puro** (sin base de datos, sin red, sin reloj; plan
 §4 y §7): recorre ``app.main.api``, deriva las operaciones con cuerpo JSON y las
-compara con el inventario literal de **70** operaciones (**61** modelos de
+compara con el inventario literal de **71** operaciones (**62** modelos de
 primer nivel, con **23** anidados), excluyendo las **3** operaciones multipart.
 
 T4 convierte el barrido en la garantía completa: ``STRICT_MODELS`` deja de ser
 una lista escrita a mano y pasa a ser el **conjunto derivado** de los modelos
-alcanzables desde el barrido, recursivamente (**84**), y ese mismo conjunto es
+alcanzables desde el barrido, recursivamente (**85**), y ese mismo conjunto es
 el que se prueba —biyección con el inventario literal en ambos sentidos,
 bandera ``extra="forbid"`` y rechazo ``extra_forbidden`` con el valor
 conservado solo dentro del error de Pydantic—. Tres salvaguardas fallan con
@@ -72,6 +72,7 @@ from app.modules.identity.schemas import (
     RegisterRequest,
     ResetPasswordRequest,
 )
+from app.modules.identity.microsoft_router import MicrosoftStartRequest
 from app.modules.stage_advancement.schemas import ResolutionConfirmRequest, SlotOriginIn, SlotOriginsUpdateRequest
 from app.modules.invitations.schemas import (
     AcceptInvitationRequest,
@@ -149,6 +150,7 @@ EXPECTED_OPERATIONS: list[tuple[str, str, str]] = [
     ("POST", "/api/v1/auth/password/reset", "identity.schemas.ResetPasswordRequest"),
     ("POST", "/api/v1/auth/password/change", "identity.schemas.ChangePasswordRequest"),
     ("POST", "/api/v1/auth/google/start", "identity.schemas.GoogleStartRequest"),
+    ("POST", "/api/v1/auth/microsoft/start", "identity.microsoft_router.MicrosoftStartRequest"),
     ("POST", "/api/v1/auth/email-verification/confirm", "email_verification.schemas.EmailVerificationConfirmation"),
     ("POST", "/api/v1/auth/totp/setup", "totp.schemas.SetupRequest"),
     ("POST", "/api/v1/auth/totp/setup/confirm", "totp.schemas.SetupConfirmation"),
@@ -355,7 +357,7 @@ EXPECTED_NESTED_MODELS: set[str] = {
     "totp.schemas.TotpProof",
 }
 
-# Ancla literal de las 84 referencias alcanzables desde el inventario: las 61
+# Ancla literal de las 85 referencias alcanzables desde el inventario: las 62
 # de primer nivel (las de EXPECTED_OPERATIONS) más las 23 anidadas. Contra este
 # conjunto se contrasta, en ambos sentidos, el conjunto **derivado** del barrido
 # (T4): la lista de modelos que se prueba no se escribe a mano.
@@ -402,6 +404,7 @@ MINIMAL_BODIES: dict[type[BaseModel], dict[str, Any]] = {
         "password": "secret-pass",
     },
     GoogleStartRequest: {},
+    MicrosoftStartRequest: {},
     AccountRequest: {"purpose": "export"},
     ExportConfirmation: {"confirmed": True, "password": "fixture password"},
     ErasureConfirmation: {"confirmed": True, "confirmation": "a" * 64, "password": "fixture password"},
@@ -790,8 +793,8 @@ STRICT_MODELS, TOP_LEVEL_MODELS = derive_strict_models()
 
 
 def test_inventory_has_70_literal_operations():
-    assert len(EXPECTED_OPERATIONS) == 70
-    assert len(set(EXPECTED_OPERATIONS)) == 70
+    assert len(EXPECTED_OPERATIONS) == 71
+    assert len(set(EXPECTED_OPERATIONS)) == 71
 
 
 def test_json_operations_match_the_literal_inventory():
@@ -805,22 +808,22 @@ def test_json_operations_match_the_literal_inventory():
     extra = sorted((actual - expected).elements())
     assert not missing and not extra, (
         "El barrido de app.main.api no coincide con el inventario literal de "
-        f"70 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
+        f"71 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 70
+    assert len(derived) == 71
 
 
 def test_inventory_declares_61_top_level_models():
     refs = {model for _, _, model in EXPECTED_OPERATIONS}
-    assert len(refs) == 61
+    assert len(refs) == 62
 
 
 def test_app_yields_61_top_level_and_23_nested_models():
     operations = collect_json_body_operations(api)
     top_level = {model for _, _, model in operations}
     nested = collect_nested_models(top_level)
-    assert len(top_level) == 61, sorted(model_ref(m) for m in top_level)
+    assert len(top_level) == 62, sorted(model_ref(m) for m in top_level)
     assert len(nested) == 23, sorted(model_ref(m) for m in nested)
 
 
@@ -877,15 +880,15 @@ def test_json_operation_without_pydantic_model_fails_with_explicit_message():
 
 
 # ---------------------------------------------------------------------------
-# (b) Conjunto derivado de los 84 modelos: biyección, bandera y rechazo
+# (b) Conjunto derivado de los 85 modelos: biyección, bandera y rechazo
 # ---------------------------------------------------------------------------
 
 
-def test_strict_models_are_exactly_the_84_models_of_the_literal_inventory():
+def test_strict_models_are_exactly_the_85_models_of_the_literal_inventory():
     """T4: lo que se prueba es exactamente lo que sirve la app, y viceversa.
 
     El conjunto sale **del barrido** (no de una lista escrita a mano) y se
-    contrasta con las 84 referencias literales en ambos sentidos: un modelo o
+    contrasta con las 85 referencias literales en ambos sentidos: un modelo o
     una operación que aparezca sin entrada literal, o una entrada sin operación,
     falla aquí con mensaje explícito (RF-002, RF-005, RNF-001).
     """
@@ -895,11 +898,11 @@ def test_strict_models_are_exactly_the_84_models_of_the_literal_inventory():
     missing = sorted(EXPECTED_MODEL_REFS - derived_refs)
     extra = sorted(derived_refs - EXPECTED_MODEL_REFS)
     assert not missing and not extra, (
-        "El conjunto derivado del barrido no coincide con las 84 referencias "
+        "El conjunto derivado del barrido no coincide con las 85 referencias "
         f"del inventario literal. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 84, f"el barrido deriva {len(derived)} modelos, no 84"
+    assert len(derived) == 85, f"el barrido deriva {len(derived)} modelos, no 85"
     assert derived == STRICT_MODELS, (
         "STRICT_MODELS (el conjunto que se parametriza) no es el derivado del "
         "barrido actual: la lista parametrizada quedó desactualizada."
