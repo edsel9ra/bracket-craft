@@ -155,16 +155,6 @@ onMounted(() => {
           <span>BRACKET CRAFT</span>
         </NuxtLink>
 
-        <nav class="workspace-primary-nav" :aria-label="t('shell.primaryNavigation')">
-          <NuxtLink
-            v-for="link in primaryLinks"
-            :key="link.key"
-            :to="link.to"
-            class="workspace-nav-link"
-            :aria-current="link.current ? 'page' : undefined"
-          >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
-        </nav>
-
         <div class="workspace-desktop-controls">
           <div class="workspace-organization">
             <span class="workspace-control-label">{{ t('shell.organization') }}</span>
@@ -200,6 +190,16 @@ onMounted(() => {
             </div>
           </div>
         </div>
+
+        <nav class="workspace-primary-nav" :aria-label="t('shell.primaryNavigation')">
+          <NuxtLink
+            v-for="link in primaryLinks"
+            :key="link.key"
+            :to="link.to"
+            class="workspace-nav-link"
+            :aria-current="link.current ? 'page' : undefined"
+          >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
+        </nav>
 
         <button
           class="workspace-menu-toggle"
@@ -302,16 +302,17 @@ onMounted(() => {
 <style scoped>
 .workspace-shell-root { min-height: 100vh; }
 .workspace-topbar { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid color-mix(in srgb, var(--color-muted) 16%, transparent); background: color-mix(in srgb, var(--color-canvas) 90%, transparent); backdrop-filter: blur(18px); }
-.workspace-topbar-inner { display: flex; align-items: center; gap: var(--space-6); min-height: 70px; }
+.workspace-topbar-inner { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-6); min-height: 70px; }
 .workspace-brand { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-xs); font-weight: 900; letter-spacing: 0.16em; text-decoration: none; }
 .workspace-brand:hover { color: var(--color-accent); }
 .workspace-brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--color-accent); box-shadow: 0 0 18px var(--color-accent); }
-.workspace-primary-nav { display: flex; align-items: center; gap: var(--space-1); }
+.workspace-primary-nav { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-1); overflow-x: auto; scrollbar-width: thin; }
+.workspace-nav-link { flex: 0 0 auto; white-space: nowrap; }
 .workspace-nav-link, .workspace-account-button { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); color: var(--color-muted); font-size: var(--text-xs); text-decoration: none; }
 .workspace-nav-link:hover, .workspace-nav-link[aria-current='page'], .workspace-account-button:hover { background: color-mix(in srgb, var(--color-accent) 8%, transparent); color: var(--color-ink); }
 .workspace-nav-link[aria-current='page'] { color: var(--color-accent); }
 .workspace-nav-badge { margin-inline-start: var(--space-1); color: var(--color-accent); font-weight: 700; }
-.workspace-desktop-controls { display: flex; flex: 1 1 auto; align-items: center; justify-content: end; gap: var(--space-3); min-width: 0; }
+.workspace-desktop-controls { display: flex; align-items: center; justify-self: end; gap: var(--space-3); }
 .workspace-organization { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .workspace-control-label { color: var(--color-muted); font-size: var(--text-2xs); letter-spacing: 0.08em; text-transform: uppercase; }
 .workspace-organization-name { overflow: hidden; max-width: 150px; color: var(--color-ink); font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; }
@@ -363,13 +364,13 @@ onMounted(() => {
 .workspace-tournament-select { display: none; width: 100%; padding: var(--space-3) var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-canvas); color: var(--color-ink); font: inherit; font-size: var(--text-sm); }
 @media (max-width: 1000px) {
   .workspace-desktop-controls :deep(.language-switcher label), .workspace-desktop-controls :deep(.theme-switcher label) { display: none; }
-  .workspace-topbar-inner { gap: var(--space-4); }
+  .workspace-topbar-inner { column-gap: var(--space-4); }
   .workspace-primary-nav { gap: 0; }
   .workspace-nav-link, .workspace-account-button { padding-inline: var(--space-2); }
   .workspace-control-label { display: none; }
 }
 @media (max-width: 760px) {
-  .workspace-topbar-inner { min-height: 62px; }
+  .workspace-topbar-inner { display: flex; min-height: 62px; }
   .workspace-primary-nav, .workspace-desktop-controls { display: none; }
   .workspace-menu-toggle { display: inline-flex; }
   .workspace-context { top: 62px; }
