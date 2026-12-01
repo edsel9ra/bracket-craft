@@ -73,6 +73,8 @@ async def test_microsoft_totp_setup_cannot_consume_another_purpose_or_provider(o
     await reauth(client, "disable", flow="totp_reauth")
     assert (await client.post(setup, json=microsoft)).status_code == 401
     await reauth(client, "setup", flow="totp_reauth")
+    status = await client.get(f"{AUTH}/totp/status")
+    assert status.json()["google_reauth_ready"] is False
     assert (await client.post(setup, json={"first": {"type": "google"}})).status_code == 401
     assert (await client.post(setup, json=microsoft)).status_code == 201
     assert (await client.post(setup, json=microsoft)).status_code == 401

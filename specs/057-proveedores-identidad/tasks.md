@@ -32,6 +32,7 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
 ## Bloque B — frontend, E2E y documentación
 
 - [ ] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
+  - Pendiente de revisión del bloque A: distinguir en la pantalla TOTP el retorno Microsoft del de Google y enviar `first.type: "microsoft"` solo para la acción autorizada. La migración 076 evita anunciar la prueba Microsoft como Google; la interfaz no debe inferirla de `google_reauth_ready`.
   - Hecho cuando: `cd frontend && pnpm run lint && pnpm test && pnpm run typecheck` cubre visibilidad habilitada/deshabilitada, retorno seguro, correo, TOTP, errores, foco, eliminación del fragmento y confirmación explícita en ES/EN.
   - Rojo → verde previsto: falta la acción Microsoft y el retorno de correo → queda disponible solo cuando corresponde y no conserva el comprobante en la URL o almacenamiento.
 - [ ] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.

@@ -28,7 +28,7 @@ async def oauth(database_admin_url, monkeypatch):
     from app.modules.identity import microsoft_router
     from app.modules.totp import router as totp
 
-    async with throwaway_database(database_admin_url, last=75) as db:
+    async with throwaway_database(database_admin_url, last=76) as db:
         await db.execute(SEED_SQL)
         await db.execute(
             "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'microsoft', $2)",
