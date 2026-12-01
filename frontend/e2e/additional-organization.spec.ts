@@ -58,9 +58,9 @@ test('F21: create an organization from the prepared Workspace and return to the 
   await expect(page.getByText('You have no tournaments in this organization yet.')).toBeVisible();
   await assertNoDocumentOverflow(page);
   await auditTheme(page, info, 'additional-organization-workspace-light-en');
-  await page.getByRole('link', { name: 'Members', exact: true }).click({ timeout: 5000 });
-  await expect(page).toHaveURL(/\/workspace\/members$/);
   await select.selectOption(source!);
   await expect(select).toHaveValue(source!);
   await expect(page.locator(`a[href="${originHref}"]`).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Members', exact: true }).click({ timeout: 5000 });
+  await expect(page).toHaveURL(/\/workspace\/members$/);
 });
