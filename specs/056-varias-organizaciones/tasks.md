@@ -4,9 +4,9 @@ Estado: aprobadas el 2026-12-01 («Apruebo el plan y las tareas.»). Registrar p
 
 ## Bloque A — migración y backend
 
-- [ ] **T1. Añadir la sobrecarga SQL de alta adicional en la 074.** RF-001–RF-004; RNF-001.
+- [x] **T1. Añadir la sobrecarga SQL de alta adicional en la 074.** RF-001–RF-004; RNF-001.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_074.py` con `DATABASE_ADMIN_URL` comprueba cadena limpia, salto 073→074 y reejecución sin cambiar checksums previos. Con `bracket_app`, comprueba grants, identidad/sesión, elegibilidad, creación atómica, colisión concurrente y no alterar el origen; `sh -n infra/postgres/migrate.sh` desde la raíz.
-  - Evidencia rojo → verde pendiente: firma ausente → migración y comportamiento verificados.
+  - Evidencia rojo → verde: `RUN_DATABASE_TESTS=1 pytest -xq tests/test_migration_074.py`: `FileNotFoundError: No existe la migración 074`, `1 failed in 1.35s` → con `pytest -q`, `13 passed in 18.25s`. Migrador real en PostgreSQL 17: `073 → 074: 73 checksums y fechas previas intactos`, `Reejecución: 74 filas sin cambios`, `Limpia: 74 checksums idénticos a la incremental`; `sh -n: exit 0`.
 - [ ] **T2. Exponer el alta adicional privada y preservar el alta inicial.** RF-001–RF-004, RF-008; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_organizations_additional.py tests/test_organizations_additional_db.py tests/test_organizations_create.py tests/test_organizations_create_db.py` verifica 201, 401, 403, 409 y 422, CSRF, respuesta privada, titular sin rol privilegiado ni correo confirmado y ausencia de altas parciales. La ruta original conserva su 409.
   - Evidencia rojo → verde pendiente: ruta ausente o contrato fallido → contratos nuevos y anteriores verdes.
