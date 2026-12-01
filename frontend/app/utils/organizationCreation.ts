@@ -29,13 +29,14 @@ export function organizationCreationErrorKey(
   return 'organization.error';
 }
 
-export function normalizeOrganizationSlug(value: string): string {
-  return value
+export function normalizeOrganizationSlug(value: string, { trimTrailing = true } = {}): string {
+  const draft = value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+/, '')
     .slice(0, 100);
+  return trimTrailing ? draft.replace(/-+$/, '') : draft;
 }

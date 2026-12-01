@@ -35,11 +35,12 @@ test('F21: create an organization from the prepared Workspace and return to the 
   await name.press('Tab');
   const identifier = page.getByRole('textbox', { name: 'Identificador de la organización' });
   await expect(identifier).toBeFocused();
-  await identifier.fill(slug);
+  await identifier.pressSequentially(`${slug}-`);
   const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/v1/organizations/additional'
     && res.request().method() === 'POST' && res.status() === 201);
   await identifier.press('Enter');
-  const created: { id: string } = await (await response).json();
+  const created: { id: string; slug: string } = await (await response).json();
+  expect(created.slug).toBe(slug);
 
   await expect(page).toHaveURL(/\/workspace$/);
   await expect(page.getByText('Aún no tienes torneos en esta organización.')).toBeVisible();

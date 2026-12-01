@@ -4,7 +4,7 @@ import OrganizationFields from '~/components/OrganizationFields.vue';
 import Button from '~/components/ui/Button.vue';
 import type { OrganizationSummary } from '~/stores/auth';
 import { getApiCode, getApiStatus } from '~/utils/api';
-import { organizationCreationErrorKey } from '~/utils/organizationCreation';
+import { normalizeOrganizationSlug, organizationCreationErrorKey } from '~/utils/organizationCreation';
 
 definePageMeta({ path: '/organization/new', middleware: ['session'] });
 
@@ -23,7 +23,8 @@ const created = shallowRef<OrganizationSummary | null>(null);
 const error = ref<string | null>(null);
 const alert = useTemplateRef<HTMLElement>('alert');
 const nameError = computed(() => touched.value && name.value.trim().length < 2 ? t('validation.minLength', { min: 2 }) : null);
-const slugError = computed(() => touched.value && slug.value.length < 2 ? t('validation.minLength', { min: 2 }) : null);
+const normalizedSlug = computed(() => normalizeOrganizationSlug(slug.value));
+const slugError = computed(() => touched.value && normalizedSlug.value.length < 2 ? t('validation.minLength', { min: 2 }) : null);
 let disposed = false;
 onBeforeUnmount(() => { disposed = true; });
 
@@ -55,7 +56,7 @@ async function submit() {
   const version = auth.sessionVersion;
   try {
     const organization = await request<OrganizationSummary>('/organizations/additional', {
-      method: 'POST', body: { name: name.value.trim(), slug: slug.value },
+      method: 'POST', body: { name: name.value.trim(), slug: normalizedSlug.value },
     });
     if (disposed || auth.sessionVersion !== version) return;
     created.value = organization;

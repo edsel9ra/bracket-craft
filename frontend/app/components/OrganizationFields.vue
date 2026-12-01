@@ -7,10 +7,11 @@ const name = defineModel<string>('name', { required: true });
 const slug = defineModel<string>('slug', { required: true });
 const { t } = useI18n();
 
-function onSlugInput(event: Event) {
+function updateSlug(event: Event, trimTrailing: boolean) {
   const input = event.target as HTMLInputElement;
-  input.value = normalizeOrganizationSlug(input.value);
-  slug.value = input.value;
+  const normalized = normalizeOrganizationSlug(input.value, { trimTrailing });
+  if (input.value !== normalized) input.value = normalized;
+  slug.value = normalized;
 }
 </script>
 
@@ -28,7 +29,8 @@ function onSlugInput(event: Event) {
       <input
         :id="id" :value="slug" type="text" pattern="[a-z0-9\-]+" minlength="2" maxlength="100"
         autocomplete="off" autocapitalize="none" spellcheck="false" required
-        :aria-invalid="ariaInvalid ? true : undefined" :aria-describedby="ariaDescribedby" @input="onSlugInput"
+        :aria-invalid="ariaInvalid ? true : undefined" :aria-describedby="ariaDescribedby"
+        @input="updateSlug($event, false)" @blur="updateSlug($event, true)"
       />
     </template>
   </FormField>
