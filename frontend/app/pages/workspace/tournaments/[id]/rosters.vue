@@ -56,7 +56,7 @@ interface RosterSummary {
   first_name: string;
   last_name: string;
   dorsal_number: number;
-  age: number;
+  age: number | null;
   photo_url: string | null;
   photo_consent: boolean;
   is_active: boolean;
@@ -556,7 +556,7 @@ await loadPage();
                   <div v-else class="roster-photo roster-photo-empty" aria-hidden="true">{{ roster.first_name.charAt(0) }}</div>
                   <div class="roster-card-info">
                     <strong>#{{ roster.dorsal_number }} · {{ roster.first_name }} {{ roster.last_name }}</strong>
-                    <small>{{ t('setup.age', { age: roster.age }) }}</small>
+                    <small v-if="roster.age !== null">{{ t('setup.age', { age: roster.age }) }}</small>
                     <small>{{ roster.is_active ? t('tournament.rosters.stateActive') : t('tournament.rosters.stateRetired') }}</small>
                   </div>
                   <div v-if="canManageTournaments" class="photo-actions">

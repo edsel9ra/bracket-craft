@@ -48,6 +48,7 @@ from app.modules.email_verification.router import router as email_verification_r
 from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
+from app.modules.personal_data.router import router as personal_data_router
 from app.modules.totp.router import router as totp_router
 from app.modules.totp.service import TotpInvalid
 from app.modules.invitations.errors import InvitationConflict, conflict_body
@@ -1095,6 +1096,7 @@ api.include_router(identity_router, prefix="/api/v1")
 api.include_router(password_router, prefix="/api/v1")
 api.include_router(email_verification_router, prefix="/api/v1")
 api.include_router(totp_router, prefix="/api/v1")
+api.include_router(personal_data_router, prefix="/api/v1")
 api.include_router(invitations_router, prefix="/api/v1")
 api.include_router(organizations_router, prefix="/api/v1")
 api.include_router(platform_router, prefix="/api/v1")

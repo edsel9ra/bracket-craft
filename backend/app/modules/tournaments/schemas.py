@@ -114,7 +114,7 @@ class RosterPlayerResponse(BaseModel):
 
 
 class RosterPlayerListResponse(RosterPlayerResponse):
-    age: int
+    age: int | None
 
 
 class UpdatePhotoConsentRequest(BaseModel):

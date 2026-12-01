@@ -114,6 +114,9 @@ API_ENV = frozenset(
 #: Variables del outbox: datos, Redis, correo y enlaces de recuperación de contraseña.
 WORKER_ENV = frozenset({"APP_ENV", "DATABASE_URL", "FRONTEND_BASE_URL", "REDIS_URL", "WEBHOOK_SECRET_KEY"}) | frozenset(
     variable for variable in API_ENV if variable.startswith("SMTP_")
+) | frozenset(
+    {"STORAGE_PROVIDER", "STORAGE_ENDPOINT_URL", "STORAGE_REGION", "STORAGE_BUCKET",
+     "STORAGE_ACCESS_KEY", "STORAGE_SECRET_KEY"}
 )
 
 #: Variables del servidor Nuxt. ``CI`` la fija el compose de desarrollo.
@@ -225,7 +228,7 @@ DEFAULT_CONTRACT = Contract(
         "api": frozenset({"FORWARDED_ALLOW_IPS"}),
         # Fuera de desarrollo el worker instancia ``Settings``, que exige las
         # claves de firma (ver ``backend/app/core/config.py``).
-        "worker": frozenset({"JWT_SECRET", "PLAYER_DATA_KEY"}),
+        "worker": frozenset({"JWT_SECRET", "PLAYER_DATA_KEY", "AUTH_COOKIE_SECURE"}),
         # Marca de ejecución de Node que fija el overlay de producción.
         "web": frozenset({"NODE_ENV"}),
         # El trabajo de migraciones no declara APP_ENV en desarrollo; el overlay

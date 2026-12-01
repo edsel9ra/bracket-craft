@@ -653,7 +653,7 @@ def configure_callback(monkeypatch) -> CallbackSpy:
             raise spy.resolve_error
         return spy.result
 
-    async def link(db, *, user_id, identity):
+    async def link(db, *, user_id, identity, session_id):
         spy.link_calls.append({"user_id": user_id, "identity": identity})
         if spy.link_error is not None:
             raise spy.link_error
@@ -682,6 +682,8 @@ async def seed_attempt(redis: FakeRedis, state: str, **overrides) -> None:
         "expires_at": datetime.now(UTC) + timedelta(minutes=5),
     }
     values.update(overrides)
+    if values["flow"] == "link":
+        values.setdefault("session_id", str(PRESENTED_SESSION_ID))
     await save_attempt(redis, state, GoogleAttempt(**values))
 
 
@@ -1303,9 +1305,13 @@ async def _link_callback(
         destination=None,
     )
     response = await callback_request(
-        client, state=state, cookies={STATE_COOKIE: state}
+        client, state=state, cookies=link_callback_cookies(state)
     )
     return response, spy, database, state
+
+
+def link_callback_cookies(state: str) -> dict[str, str]:
+    return {STATE_COOKIE: state, "bc_access_token": create_access_token(USER_ID, PRESENTED_SESSION_ID)}
 
 
 @pytest.mark.asyncio
@@ -1345,7 +1351,7 @@ async def test_link_callback_is_idempotent_and_does_not_emit_a_session(
     )
 
     response = await callback_request(
-        client, state=state, cookies={STATE_COOKIE: state}
+        client, state=state, cookies=link_callback_cookies(state)
     )
 
     assert response.headers["location"] == (
@@ -1378,7 +1384,7 @@ async def test_link_callback_redirects_every_rejection_to_the_account_screen(
     )
 
     response = await callback_request(
-        client, state=state, cookies={STATE_COOKIE: state}
+        client, state=state, cookies=link_callback_cookies(state)
     )
 
     assert response.headers["location"] == (
@@ -1432,7 +1438,7 @@ async def test_link_callback_fails_closed_when_the_session_account_is_invalid(
     )
 
     response = await callback_request(
-        client, state=state, cookies={STATE_COOKIE: state}
+        client, state=state, cookies=link_callback_cookies(state)
     )
 
     assert response.headers["location"] == (

@@ -153,6 +153,29 @@ class ObjectStorage:
         except (BotoCoreError, ClientError) as exc:
             raise StorageError("No se pudo eliminar el objeto") from exc
 
+    def _read_export_object(self, key: str) -> bytes | None:
+        try:
+            result = self._client().get_object(Bucket=self.settings.storage_bucket, Key=key)
+            body = result["Body"]
+            try:
+                content = body.read(self.settings.storage_max_image_bytes + 1)
+            finally:
+                body.close()
+        except ClientError as exc:
+            if str(exc.response.get("Error", {}).get("Code", "")) in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            raise StorageError("No se pudo leer el objeto") from None
+        except BotoCoreError:
+            raise StorageError("No se pudo leer el objeto") from None
+        if len(content) > self.settings.storage_max_image_bytes:
+            raise StorageError("La imagen supera el tamaño máximo permitido")
+        return content
+
+    async def read_export_object(self, key: str) -> bytes | None:
+        if not _is_valid_key(key):
+            raise StorageError("Clave de objeto no válida")
+        return await asyncio.to_thread(self._read_export_object, key)
+
     def _signing_endpoint_url(self) -> str | None:
         if self.settings.storage_signing_endpoint_url:
             return self.settings.storage_signing_endpoint_url

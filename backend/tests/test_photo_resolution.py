@@ -1377,6 +1377,31 @@ async def test_granting_consent_signs_after_the_commit(monkeypatch, allow_manage
     assert session.committed is True
 
 
+async def test_granting_consent_to_an_erased_player_returns_conflict(monkeypatch, allow_management):
+    session = WorkspaceSession(roster_lookup={"id": ROSTER_ID})
+    storage = WorkspaceStorage(session=session)
+    install_workspace_storage(monkeypatch, storage)
+    execute = session.execute
+
+    async def reject_consent(statement, params=None):
+        if "set_roster_photo_consent" in str(statement):
+            class ErasedPlayerError(Exception):
+                constraint_name = "privacy_roster_photo_player_not_erased"
+
+            raise IntegrityError(str(statement), params, ErasedPlayerError())
+        return await execute(statement, params)
+
+    monkeypatch.setattr(session, "execute", reject_consent)
+    async with workspace_client(session) as client:
+        response = await client.patch(
+            f"/api/v1/tournaments/{TOURNAMENT_ID}/rosters/{ROSTER_ID}/photo-consent",
+            json={"photo_consent": True},
+        )
+    assert response.status_code == 409
+    assert session.rolled_back is True
+    assert storage.signed_calls == []
+
+
 async def test_workspace_photo_routes_never_do_storage_io_inside_a_transaction(
     monkeypatch, allow_management
 ):

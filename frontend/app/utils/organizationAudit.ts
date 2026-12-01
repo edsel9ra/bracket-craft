@@ -10,11 +10,13 @@ export const AUDIT_ACTIONS = [
   'SET_TEAM_CREST', 'REMOVE_TEAM_CREST', 'STAGE_SLOTS_RESOLVED', 'CREATE_WEBHOOK', 'UPDATE_WEBHOOK',
   'SET_WEBHOOK_ACTIVE', 'ROTATE_WEBHOOK_SECRET', 'DELETE_WEBHOOK', 'EXPORT_TOURNAMENT_ROSTERS',
   'ASSIGN_TOURNAMENT_OPERATOR', 'REMOVE_TOURNAMENT_OPERATOR',
+  'ACCREDIT_PLAYER_PRIVACY_REQUEST', 'COMPLETE_PLAYER_PRIVACY_ERASURE',
 ] as const;
 
 export const AUDIT_ENTITIES = [
   'matches', 'sanction_cases', 'competitive_impact_procedures', 'organization_users',
   'organization_invitations', 'teams', 'stage_slot_resolutions', 'organization_webhooks', 'tournaments',
+  'player_privacy_requests',
 ] as const;
 
 export const AUDIT_PAGE_SIZE = 50;

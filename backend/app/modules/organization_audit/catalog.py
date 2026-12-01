@@ -51,6 +51,8 @@ _TOURNAMENT_ROLE = (_field("member", "member", "organization_user_id"), _field("
 _WEBHOOK = (_field("host", "text"), _field("event_types", "codes"), _field("is_active", "boolean"))
 
 CATALOG: dict[str, ActionSpec] = {
+    "ACCREDIT_PLAYER_PRIVACY_REQUEST": ActionSpec("player_privacy_requests"),
+    "COMPLETE_PLAYER_PRIVACY_ERASURE": ActionSpec("player_privacy_requests"),
     "CLOSE_MATCH_REPORT": ActionSpec("matches", _MATCH_CLOSE),
     "ADMINISTRATIVE_MATCH_RESOLUTION": ActionSpec("matches", _MATCH_CLOSE),
     "INTERRUPT_MATCH_SEGMENT": ActionSpec("matches", (

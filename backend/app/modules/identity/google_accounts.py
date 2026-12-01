@@ -240,7 +240,7 @@ async def _resolve_login_once(
 
 
 async def link_identity(
-    db: AsyncSession, *, user_id: UUID, identity: GoogleIdentity
+    db: AsyncSession, *, user_id: UUID, identity: GoogleIdentity, session_id: UUID | None = None,
 ) -> LinkOutcome:
     """Vincula la identidad presentada a la cuenta de la sesión (RF-14, RF-18…RF-21).
 
@@ -265,6 +265,13 @@ async def link_identity(
 
     try:
         async with db.begin():
+            if session_id is not None:
+                await set_rls_context(db, None, user_id)
+                locked = await db.scalar(
+                    text("SELECT public.privacy_lock_google_link(:session)"), {"session": session_id},
+                )
+                if not locked:
+                    raise SessionAccountInvalid("La sesión no corresponde a una cuenta activa.")
             account = (
                 await db.execute(
                     text("""

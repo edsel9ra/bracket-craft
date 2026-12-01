@@ -2,6 +2,7 @@ import asyncio
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -129,7 +130,9 @@ def _attempt_error_redirect(
 ) -> RedirectResponse:
     """Error posterior al consumo: la vinculación responde en su pantalla."""
 
-    path = {"link": "/account/google", "totp_reauth": "/account/totp"}.get(attempt.flow, "/login")
+    path = {
+        "link": "/account/google", "totp_reauth": "/account/totp", "privacy_reauth": "/account/privacy",
+    }.get(attempt.flow, "/login")
     if attempt.flow == "totp_reauth" and attempt.destination:
         return _frontend_redirect(settings, path, error=code, redirect=attempt.destination)
     return _frontend_redirect(settings, path, error=code)
@@ -400,6 +403,7 @@ async def google_start(
         destination=destination,
         user_id=str(user_id) if user_id is not None else None,
         expires_at=datetime.now(UTC) + timedelta(seconds=OAUTH_STATE_MAX_AGE_SECONDS),
+        session_id=str(_presented_session(request, settings) or "") if payload.flow == "link" else None,
     )
     return await _begin_google_attempt(request, response, settings, state, attempt, OAUTH_STATE_MAX_AGE_SECONDS)
 
@@ -449,6 +453,24 @@ async def google_reauth_start(
         expires_at=datetime.now(UTC) + timedelta(seconds=CHALLENGE_TTL_SECONDS),
     )
     return await _begin_google_attempt(request, response, settings, new_state(), attempt, CHALLENGE_TTL_SECONDS)
+
+
+@router.post("/google/privacy/start", response_model=GoogleStartResponse)
+async def google_privacy_start(
+    purpose: Literal["set_password", "export", "erasure"],
+    request: Request, response: Response, user_id: UUID = Depends(get_current_user_id),
+    session_id: UUID = Depends(get_session_id),
+) -> GoogleStartResponse:
+    settings = get_settings()
+    await enforce_rate_limit(request, "google", settings.auth_login_rate_limit, 60, account_identifier=str(user_id))
+    if not settings.google_oauth_enabled:
+        raise GoogleAuthError(status.HTTP_503_SERVICE_UNAVAILABLE, GOOGLE_UNAVAILABLE)
+    proof_ttl = 300
+    attempt = GoogleAttempt(
+        flow="privacy_reauth", destination=purpose, user_id=str(user_id), session_id=str(session_id),
+        expires_at=datetime.now(UTC) + timedelta(seconds=proof_ttl),
+    )
+    return await _begin_google_attempt(request, response, settings, new_state(), attempt, proof_ttl)
 
 
 @router.get("/google/callback")
@@ -571,6 +593,7 @@ async def google_callback(
             return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
         raise
 
+    presented_session = _presented_session(request, settings)
     if attempt.flow == "link":
         # La vinculación exige que el intento pertenezca a la sesión presentada.
         # Si falta o no coincide, falla cerrado sin vincular ni tocar sesiones.
@@ -578,12 +601,14 @@ async def google_callback(
             not attempt.user_id
             or session_user_id is None
             or str(session_user_id) != attempt.user_id
+            or presented_session is None
+            or str(presented_session) != attempt.session_id
         ):
             return _attempt_error_redirect(
                 settings, attempt, GOOGLE_IDENTITY_INVALID
             )
         try:
-            await link_identity(db, user_id=session_user_id, identity=identity)
+            await link_identity(db, user_id=session_user_id, identity=identity, session_id=presented_session)
         except LinkRejected as exc:
             return _attempt_error_redirect(settings, attempt, exc.code)
         except SessionAccountInvalid:
@@ -595,7 +620,26 @@ async def google_callback(
             settings, "/account/google", notice="GOOGLE_LINK_SUCCESS"
         )
 
-    presented_session = _presented_session(request, settings)
+    if attempt.flow == "privacy_reauth":
+        try:
+            user_id, session_id = UUID(attempt.user_id), UUID(attempt.session_id)
+        except (AttributeError, TypeError, ValueError):
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        if presented_session is not None and (presented_session != session_id or session_user_id != user_id):
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        try:
+            async with db.begin():
+                await set_rls_context(db, None, user_id)
+                valid = await db.scalar(
+                    text("SELECT public.privacy_record_google_proof(:session, :subject, :purpose)"),
+                    {"session": session_id, "subject": identity.subject, "purpose": attempt.destination},
+                )
+        except SQLAlchemyError:
+            return _attempt_error_redirect(settings, attempt, GOOGLE_UNAVAILABLE)
+        if not valid:
+            return _attempt_error_redirect(settings, attempt, GOOGLE_IDENTITY_INVALID)
+        return _frontend_redirect(settings, "/account/privacy", notice="GOOGLE_PRIVACY_VERIFIED")
+
     if attempt.flow == "totp_reauth":
         try:
             user_id, session_id = UUID(attempt.user_id), UUID(attempt.session_id)
