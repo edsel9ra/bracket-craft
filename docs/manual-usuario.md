@@ -11,6 +11,12 @@ Manual operativo alineado con el comportamiento real del producto. Complementa `
 - La administración global vive en `/admin` y es independiente; no edita resultados ni versiones publicadas.
 - La portada y el detalle de torneo son públicos: `/` y `/tournaments/{id}`. No requieren sesión.
 
+### Crear y cambiar de organización (F21)
+
+- Si ya perteneces a una organización activa, abre **Cuenta → Crear otra organización** en el Workspace. Si aún debes configurar el segundo factor para entrar, encontrarás el mismo enlace en esa pantalla. No necesitas confirmar tu correo ni ser titular de la organización anterior.
+- Escribe el nombre y un identificador único. Puedes usar un nombre que ya exista. Tras el alta, pasarás al Workspace de la nueva organización o a la configuración de TOTP si aún debes activarlo para ejercer el nuevo rol de titular.
+- Usa **Organización activa** para volver a la anterior o seguir trabajando en la nueva. Puedes intentar crear hasta cinco veces por hora por cuenta y por IP; no hay un máximo total de organizaciones. Si no recibes confirmación, comprueba la lista antes de volver a enviar el formulario.
+
 ### Autenticación en dos pasos (spec 054)
 
 Desde **Cuenta → Autenticación en dos pasos** (`/account/totp`), vuelve a verificar tu contraseña o tu cuenta de Google vinculada. Escanea el QR o introduce la clave manual en una aplicación autenticadora. Confirma con un código de seis dígitos y guarda los diez códigos de recuperación en un lugar seguro: solo se muestran una vez.

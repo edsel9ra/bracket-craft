@@ -77,6 +77,7 @@ export const useAuthStore = defineStore('auth', () => {
   const loading = ref(false);
   const error = ref<string | null>(null);
   const sessionVersion = ref(0);
+  let organizationVersion = 0;
   const rememberedOrganizationId = ref<string | null>(readRememberedOrganization());
 
   const isAuthenticated = computed(() => Boolean(userId.value && organizationId.value));
@@ -93,7 +94,17 @@ export const useAuthStore = defineStore('auth', () => {
     writeRememberedOrganization(entry);
   }
 
-  watch(organizationId, (next) => rememberActiveOrganization(next), { flush: 'sync' });
+  watch(organizationId, (next) => {
+    organizationVersion += 1;
+    access.value = null;
+    rememberActiveOrganization(next);
+  }, { flush: 'sync' });
+
+  function captureOrganizationContext() {
+    const session = sessionVersion.value;
+    const organization = organizationVersion;
+    return () => sessionVersion.value === session && organizationVersion === organization;
+  }
 
   function saveSession(response: AuthResponse) {
     useTournamentsStore().clear();
@@ -126,7 +137,9 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function loadOrganizations(options: { preferredOrganizationId?: string | null } = {}) {
+    const isCurrent = captureOrganizationContext();
     const result = await request<OrganizationSummary[]>('/organizations');
+    if (!isCurrent()) return organizations.value;
     organizations.value = result;
     const preferred = normalizeOrganizationId(options.preferredOrganizationId);
     const remembered = preferred ?? rememberedOrganizationId.value ?? readRememberedOrganization();
@@ -149,8 +162,16 @@ export const useAuthStore = defineStore('auth', () => {
       access.value = null;
       return null;
     }
-    access.value = await request<OrganizationAccess>('/organizations/current/access');
-    return access.value;
+    const isCurrent = captureOrganizationContext();
+    try {
+      const result = await request<OrganizationAccess>('/organizations/current/access');
+      if (!isCurrent()) return null;
+      access.value = result;
+      return result;
+    } catch (cause) {
+      if (isCurrent()) throw cause;
+      return null;
+    }
   }
 
   function hasPermission(permission: string): boolean {
@@ -259,16 +280,32 @@ export const useAuthStore = defineStore('auth', () => {
     return organization;
   }
 
+  async function refreshOrganizationList(created: OrganizationSummary) {
+    const version = sessionVersion.value;
+    if (!organizations.value.some(({ id }) => id === created.id)) {
+      organizations.value = [...organizations.value, created];
+    }
+    const result = await request<OrganizationSummary[]>('/organizations');
+    if (sessionVersion.value === version && result.some(({ id }) => id === created.id)) {
+      organizations.value = result;
+    }
+  }
+
   async function verifyWorkspace() {
     if (!userId.value) throw new Error(t('error.authRequired'));
     if (!organizationId.value) await loadOrganizations();
     if (!organizationId.value) throw new Error(t('auth.noActiveOrganization'));
 
+    const isCurrent = captureOrganizationContext();
     try {
       await request('/organizations/current');
-      if (!organizations.value.length) await loadOrganizations();
+      if (!isCurrent()) return;
+      if (!organizations.value.length) {
+        await loadOrganizations({ preferredOrganizationId: organizationId.value });
+      }
       await loadAccess();
     } catch (cause) {
+      if (!isCurrent()) return;
       if (isUnauthorized(cause) || isNotFound(cause)) clearSession();
       throw cause;
     }
@@ -300,9 +337,11 @@ export const useAuthStore = defineStore('auth', () => {
     googleLinkStatus,
     linkGoogle,
     createOrganization,
+    refreshOrganizationList,
     verifyWorkspace,
     loadOrganizations,
     loadAccess,
+    captureOrganizationContext,
     hasPermission,
     logout,
     clearSession,

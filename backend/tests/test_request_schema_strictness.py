@@ -2,7 +2,7 @@
 
 Barrido de comportamiento **puro** (sin base de datos, sin red, sin reloj; plan
 §4 y §7): recorre ``app.main.api``, deriva las operaciones con cuerpo JSON y las
-compara con el inventario literal de **69** operaciones (**61** modelos de
+compara con el inventario literal de **70** operaciones (**61** modelos de
 primer nivel, con **23** anidados), excluyendo las **3** operaciones multipart.
 
 T4 convierte el barrido en la garantía completa: ``STRICT_MODELS`` deja de ser
@@ -185,6 +185,7 @@ EXPECTED_OPERATIONS: list[tuple[str, str, str]] = [
         "invitations.schemas.UpdateMemberActiveRequest",
     ),
     ("POST", "/api/v1/organizations", "organizations.schemas.OrganizationCreateRequest"),
+    ("POST", "/api/v1/organizations/additional", "organizations.schemas.OrganizationCreateRequest"),
     (
         "POST",
         "/api/v1/platform/outbox/reprocess",
@@ -788,9 +789,9 @@ STRICT_MODELS, TOP_LEVEL_MODELS = derive_strict_models()
 # ---------------------------------------------------------------------------
 
 
-def test_inventory_has_69_literal_operations():
-    assert len(EXPECTED_OPERATIONS) == 69
-    assert len(set(EXPECTED_OPERATIONS)) == 69
+def test_inventory_has_70_literal_operations():
+    assert len(EXPECTED_OPERATIONS) == 70
+    assert len(set(EXPECTED_OPERATIONS)) == 70
 
 
 def test_json_operations_match_the_literal_inventory():
@@ -804,10 +805,10 @@ def test_json_operations_match_the_literal_inventory():
     extra = sorted((actual - expected).elements())
     assert not missing and not extra, (
         "El barrido de app.main.api no coincide con el inventario literal de "
-        f"69 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
+        f"70 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 69
+    assert len(derived) == 70
 
 
 def test_inventory_declares_61_top_level_models():

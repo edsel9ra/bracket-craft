@@ -779,6 +779,13 @@ Un **operador del torneo** (`tournament_operator`) recibe, solo en los partidos 
 - Exportaciones privadas durante **24 h**, con sesión de entrega de jugador de hasta **15 min**. JSON bajo demanda; ZIP para fotos autorizadas cuando cabe en **50 MiB**. No se guardan copias en el servidor ni se adjuntan por correo. La supresión conserva actas, versiones publicadas y hechos deportivos.
 - Operación: **073 → worker con almacenamiento → API → frontend**. Véase [despliegue y rollback de F19](docs/despliegue-datos-personales.md).
 
+## Varias organizaciones por cuenta (F21, spec 056)
+
+En **Workspace → Cuenta → Crear otra organización**, o desde la configuración de TOTP si bloquea el Workspace, un titular con una membresía activa puede dar de alta otra organización. No exige correo verificado, un rol privilegiado en la organización anterior ni tener TOTP activado. La nueva organización queda seleccionada; si falta activar TOTP para ejercer la titularidad, se abre la configuración sin acceso privilegiado ni tiempo real privado para ese destino. El selector **Organización activa** permite volver a la anterior.
+
+- `POST /api/v1/organizations/additional` usa la sesión y CSRF existentes. El nombre puede repetirse; el identificador es único sin distinguir mayúsculas. Se permiten hasta cinco intentos por hora por cuenta y por IP, sin cuota total de organizaciones. El exceso da `429` con `Retry-After`; si Redis no está disponible, `503` sin escritura. `POST /api/v1/organizations` mantiene su contrato de alta inicial.
+- **Despliegue: 074 → API → frontend**, sin actualización de worker requerida. **Rollback:** cerrar el POST adicional, retirar su entrada en el frontend y volver a la API anterior. Conservar la 074 y las organizaciones creadas; no relajar TOTP, CSRF ni el limitador.
+
 ## Exportaciones CSV (spec 048)
 
 Sin migración ni variables nuevas, y sin dependencias: el CSV lo genera el backend con la biblioteca estándar. Solo en el Workspace; la vista pública no cambia. Cualquier miembro (también el observador) puede descargar.

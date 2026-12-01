@@ -35,6 +35,13 @@ const createForm = reactive({
 });
 let disposed = false;
 
+watch([() => auth.organizationId, () => auth.sessionVersion], () => {
+  showCreateForm.value = false;
+  creating.value = false;
+  createError.value = null;
+  Object.assign(createForm, { name: '', season: '', start_date: '' });
+}, { flush: 'sync' });
+
 const workspaceReload = createReloadCoordinator(async () => {
   if (disposed) return;
   const isCurrent = realtime.captureContext();
@@ -118,6 +125,8 @@ const realtimeStatusLabel = computed(() => {
 });
 
 async function createTournament() {
+  if (!showCreateForm.value || creating.value || !canManageTournaments.value) return;
+  const isCurrent = auth.captureOrganizationContext();
   creating.value = true;
   createError.value = null;
   try {
@@ -125,14 +134,16 @@ async function createTournament() {
       method: 'POST',
       body: buildTournamentDraftBody(createForm),
     });
+    if (disposed || !isCurrent()) return;
     createForm.name = '';
     showCreateForm.value = false;
     await tournamentsStore.load();
   } catch (cause) {
+    if (disposed || !isCurrent()) return;
     if (await redirectOnSessionFailure(cause)) return;
-    createError.value = failureMessage(cause);
+    if (!disposed && isCurrent()) createError.value = failureMessage(cause);
   } finally {
-    creating.value = false;
+    if (!disposed && isCurrent()) creating.value = false;
   }
 }
 
