@@ -352,7 +352,7 @@ async def microsoft_callback(
             return _error(settings, INVALID, attempt)
         async with httpx.AsyncClient() as client:
             subject = await provider.authenticate(
-                settings, code=code, verifier=attempt.verifier, nonce=attempt.nonce, client=client, now=datetime.now(UTC),
+                settings, code=code, verifier=attempt.verifier, nonce=attempt.nonce, client=client,
             )
         return await _accept(db, settings, attempt, subject, _presented_session(request, settings))
     except HTTPException as exc:

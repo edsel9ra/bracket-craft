@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from urllib.parse import parse_qs, urlparse
 
@@ -78,7 +78,32 @@ def jwk(key, kid="base", iss=ISSUER_TEMPLATE):
 
 async def authenticate(provider, cfg, handler):
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        return await provider.authenticate(cfg, code="synthetic", verifier="v" * 43, nonce="proof", client=client, now=NOW)
+        return await provider.authenticate(
+            cfg, code="synthetic", verifier="v" * 43, nonce="proof", client=client, now=lambda: NOW,
+        )
+
+
+async def test_validation_clock_is_sampled_after_code_exchange(keys):
+    current = NOW
+    issued = NOW + timedelta(seconds=1)
+
+    def handler(request):
+        nonlocal current
+        url = str(request.url)
+        if url == TOKEN_ENDPOINT:
+            current = issued
+            stamp = int(issued.timestamp())
+            return httpx.Response(200, json={"id_token": token(keys[0], TENANTS[0], iat=stamp, nbf=stamp)})
+        if url == DISCOVERY_ENDPOINT:
+            return httpx.Response(200, json={"issuer": ISSUER_TEMPLATE, "jwks_uri": JWKS_ENDPOINT})
+        assert url == JWKS_ENDPOINT
+        return httpx.Response(200, json={"keys": [jwk(keys[0])]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        subject = await MicrosoftProvider().authenticate(
+            settings(), code="synthetic", verifier="v" * 43, nonce="proof", client=client, now=lambda: current,
+        )
+    assert subject == sha256(f"{issuer(TENANTS[0])}\0subject".encode()).hexdigest()
 
 
 async def test_all_tenants_have_independent_stable_subjects(keys):

@@ -5,7 +5,7 @@ import hmac
 import json
 import time
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -160,7 +160,7 @@ class MicrosoftProvider:
 
     async def authenticate(
         self, settings: Settings, *, code: str, verifier: str, nonce: str,
-        client: httpx.AsyncClient, now: datetime,
+        client: httpx.AsyncClient, now: Callable[[], datetime] | None = None,
     ) -> str:
         client_id, redirect, secret = _configuration(settings)
         try:
@@ -181,7 +181,7 @@ class MicrosoftProvider:
                     token, key, algorithms=["RS256"], audience=client_id, issuer=issuer,
                     options={"verify_exp": False, "verify_iat": False, "verify_nbf": False, "strict_aud": True},
                 )
-                return _stable_subject(claims, issuer, nonce, now)
+                return _stable_subject(claims, issuer, nonce, now() if now is not None else datetime.now(UTC))
         except (jwt.PyJWTError, ValueError, UnicodeError, TypeError) as exc:
             raise MicrosoftInvalid from exc
         except TimeoutError as exc:
