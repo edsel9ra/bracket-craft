@@ -1,11 +1,12 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db, set_rls_context
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import get_current_user_id, get_session_id
 from app.core.tenancy import AuthContext, get_auth_context
 from app.modules.organizations.errors import OrganizationSlugTaken
@@ -91,11 +92,15 @@ async def create_organization(
 )
 async def create_additional_organization(
     payload: OrganizationCreateRequest,
+    request: Request,
     response: Response,
     user_id: UUID = Depends(get_current_user_id),
     session_id: UUID = Depends(get_session_id),
     db: AsyncSession = Depends(get_db),
 ) -> OrganizationSummaryResponse:
+    await enforce_rate_limit(
+        request, "organization_additional", 5, 3600, account_identifier=str(user_id)
+    )
     return await _create_organization(payload, response, user_id, db, session_id=session_id)
 
 

@@ -1,3 +1,4 @@
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -6,6 +7,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.core import rate_limit
 from app.core.database import get_db
 from app.core.security import create_access_token
 from app.main import api
@@ -19,7 +21,10 @@ BODY = {"name": "New League", "slug": "new-league"}
 
 
 @pytest.fixture
-async def additional_account(database_admin_url):
+async def additional_account(database_admin_url, monkeypatch):
+    redis = AsyncMock()
+    redis.eval.return_value = 0
+    monkeypatch.setattr(rate_limit, "get_redis_client", lambda: redis)
     async with throwaway_database(database_admin_url, last=74) as db:
         user, source, member, session_id = await seed(db)
         database = await db.fetchval("SELECT current_database()")
