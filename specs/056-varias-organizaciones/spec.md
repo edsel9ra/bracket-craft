@@ -1,6 +1,6 @@
 # Spec 056 — Crear y cambiar entre organizaciones (F21)
 
-Estado: Borrador — decisiones resueltas, pendiente de aprobación.
+Estado: aprobada el 2026-11-30 («Apruebo la spec 056»). DA-1–DA-4 resueltas el 2026-11-30 («Todas (a)»).
 
 ## Decisiones del usuario (2026-11-30)
 
