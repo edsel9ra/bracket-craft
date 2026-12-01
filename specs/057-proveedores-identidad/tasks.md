@@ -1,6 +1,6 @@
 # Tareas — Spec 057: Proveedores de identidad y acceso (F22)
 
-Estado: borrador, pendiente de aprobación. No se ha ejecutado ninguna tarea. Registrar en cada una el comando y la salida literal en rojo antes del cambio y en verde después, sin completar la casilla hasta verificar el criterio.
+Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). Registrar en cada tarea el comando y la salida literal en rojo antes del cambio y en verde después, sin completar la casilla hasta verificar el criterio.
 
 ## Bloque A — migración y backend
 

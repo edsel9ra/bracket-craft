@@ -1,6 +1,6 @@
 # Plan — Spec 057: Proveedores de identidad y acceso (F22)
 
-Estado: borrador, pendiente de aprobación. La spec 057 se aprobó el 2026-12-01.
+Estado: aprobado el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). La spec 057 se aprobó el 2026-12-01.
 
 ## 1. Alcance y bloques
 
