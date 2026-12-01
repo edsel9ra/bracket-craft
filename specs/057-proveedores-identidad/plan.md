@@ -105,3 +105,7 @@ El entrypoint se extiende bajo `backend/tests/`, como `realtime_e2e_server.py`: 
 | §4 Frontend | Sí | `useApi`, lint, test, typecheck, typecheck:e2e y build. |
 | §4 Infra/despliegue | Sí | Validar Compose base y producción, contrato de variables, ausencia de valores de desarrollo y bloqueo de arnés en producción. |
 | §4 Dependencias y auditorías | Sí | Actualizar requisitos de firma según convención, sin cambios frontend de dependencias; pip-audit, filtro pnpm constitucional, Gitleaks y escaneo CI. |
+
+## 7. Desviaciones y bloqueos de implementación
+
+- Bloque A: el filtro de dependencias del PR documental #162 también rechaza el manifiesto y el lockfile de frontend, idénticos en `main`: `ws` < 8.23.0 (GHSA-37g9-w4hg-h9qr) y `minimatch` < 11.0.7 (GHSA-cf2h-pxjq-68xw). Se deja su actualización fuera del bloque A; CI no se considera verde.

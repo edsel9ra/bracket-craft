@@ -187,7 +187,11 @@ DECLARE
 BEGIN
     SELECT id INTO v_id FROM public.microsoft_mail_operations WHERE digest = p_digest;
     v_op := public.lock_microsoft_mail(v_id, p_browser, p_session);
-    IF v_op.id IS NULL OR v_op.digest IS DISTINCT FROM p_digest OR v_op.purpose IS DISTINCT FROM p_purpose THEN
+    IF v_op.id IS NULL OR v_op.digest IS DISTINCT FROM p_digest OR v_op.purpose IS DISTINCT FROM p_purpose
+       OR NOT EXISTS (
+           SELECT 1 FROM public.account_email_jobs
+           WHERE id = v_op.job_id AND status = 'processed' AND attempts = v_op.job_attempt
+       ) THEN
         RETURN;
     END IF;
     DELETE FROM public.microsoft_mail_operations WHERE id = v_op.id;
@@ -355,8 +359,8 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.start_account_totp_setup(
-    p_session UUID, p_password_hash TEXT, p_secret TEXT, p_key TEXT, p_ttl INT
+CREATE FUNCTION public.start_account_totp_setup(
+    p_session UUID, p_password_hash TEXT, p_secret TEXT, p_key TEXT, p_ttl INT, p_microsoft BOOLEAN
 )
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -379,8 +383,9 @@ BEGIN
         DELETE FROM public.account_totp_attempts
         WHERE user_id = v_user AND session_id = p_session AND purpose = 'reauth'
           AND totp_generation = v_account.totp_generation AND expires_at > v_now
-          AND (microsoft_action IS NULL OR (microsoft_action = 'setup'
-               AND microsoft_password_generation = v_account.password_generation))
+          AND CASE WHEN p_microsoft THEN microsoft_action = 'setup'
+                    AND microsoft_password_generation = v_account.password_generation
+                   ELSE microsoft_action IS NULL END
         RETURNING google_identity_id INTO v_identity;
         IF v_identity IS NULL THEN
             RETURN NULL;
@@ -406,9 +411,9 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.manage_account_totp(
+CREATE FUNCTION public.manage_account_totp(
     p_session UUID, p_hash TEXT, p_step BIGINT, p_code_digest TEXT, p_action TEXT,
-    p_secret TEXT, p_key TEXT, p_ttl INT, p_digests TEXT[]
+    p_secret TEXT, p_key TEXT, p_ttl INT, p_digests TEXT[], p_microsoft BOOLEAN
 )
 RETURNS TABLE (outcome TEXT, email TEXT)
 LANGUAGE plpgsql SECURITY DEFINER
@@ -434,8 +439,9 @@ BEGIN
         DELETE FROM public.account_totp_attempts
         WHERE user_id = v_user AND session_id = p_session AND purpose = 'reauth'
           AND totp_generation = v_account.totp_generation AND expires_at > v_now
-          AND (microsoft_action IS NULL OR (microsoft_action = p_action
-               AND microsoft_password_generation = v_account.password_generation))
+          AND CASE WHEN p_microsoft THEN microsoft_action = p_action
+                    AND microsoft_password_generation = v_account.password_generation
+                   ELSE microsoft_action IS NULL END
         RETURNING google_identity_id INTO v_identity;
         IF v_identity IS NULL THEN
             RETURN;
@@ -465,6 +471,29 @@ BEGIN
     RETURN QUERY SELECT 'ok'::TEXT, v_account.email::TEXT;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION public.start_account_totp_setup(
+    p_session UUID, p_password_hash TEXT, p_secret TEXT, p_key TEXT, p_ttl INT
+)
+RETURNS TEXT LANGUAGE SQL SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT public.start_account_totp_setup(p_session, p_password_hash, p_secret, p_key, p_ttl, FALSE)
+$$;
+
+CREATE OR REPLACE FUNCTION public.manage_account_totp(
+    p_session UUID, p_hash TEXT, p_step BIGINT, p_code_digest TEXT, p_action TEXT,
+    p_secret TEXT, p_key TEXT, p_ttl INT, p_digests TEXT[]
+)
+RETURNS TABLE (outcome TEXT, email TEXT)
+LANGUAGE SQL SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+    SELECT * FROM public.manage_account_totp(
+        p_session, p_hash, p_step, p_code_digest, p_action, p_secret, p_key, p_ttl, p_digests, FALSE
+    )
+$$;
+
+REVOKE ALL ON FUNCTION public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT, BOOLEAN),
+    public.manage_account_totp(UUID, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, INT, TEXT[], BOOLEAN) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.start_account_totp_setup(UUID, TEXT, TEXT, TEXT, INT, BOOLEAN),
+    public.manage_account_totp(UUID, TEXT, BIGINT, TEXT, TEXT, TEXT, TEXT, INT, TEXT[], BOOLEAN) TO bracket_app;
 
 CREATE FUNCTION public.privacy_record_microsoft_proof(p_session UUID, p_subject TEXT, p_purpose TEXT)
 RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$

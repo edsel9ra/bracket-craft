@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.workers import account_email, retention
 from db_helpers import application_database_url
-from test_microsoft_auth import MS, UNLINKED, callback, oauth, start  # noqa: F401
+from test_microsoft_auth import MS, UNLINKED, callback, oauth as oauth_fixture, start
+
+oauth = oauth_fixture
 
 
 @pytest.fixture

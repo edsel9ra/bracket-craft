@@ -5,10 +5,13 @@ import pytest
 
 from app.core.config import get_settings
 from app.workers import account_email
-from test_microsoft_auth import MS, UNLINKED, callback, oauth, sign_in_existing, start  # noqa: F401
-from test_microsoft_mail import operation, request_mail, sessions  # noqa: F401
+from test_microsoft_auth import MS, UNLINKED, callback, oauth as oauth_fixture, sign_in_existing, start
+from test_microsoft_mail import operation, request_mail, sessions as sessions_fixture
 from test_migration_062 import GOOGLE, LOCAL
 from test_totp_role_gates import create_organization
+
+oauth = oauth_fixture
+sessions = sessions_fixture
 
 
 async def issued_mail(client, sessions, monkeypatch, **kwargs):

@@ -24,9 +24,10 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_accounts_db.py tests/test_google_accounts_db.py tests/test_google_concurrency_db.py` comprueba alta y vínculo incluso con buzón ya verificado, rechazo de un intento ajeno o usado, colisiones de cuenta, concurrencia, auditoría y aislamiento de dos organizaciones.
   - Rojo → verde previsto: la confirmación de Microsoft no se puede consumir → se crea como máximo una cuenta o un vínculo válido; antes de confirmar no hay alta, vínculo ni sesión nueva.
   - Evidencia: `tests/test_microsoft_accounts_db.py`: `assert 404 == 422` / `5 failed in 7.74s` → `29 passed in 9.42s` con las dos suites Google indicadas; migración, login y correo: `17 passed in 18.95s`; esquemas: `282 passed in 1.04s`.
-- [ ] **T6. Completar la contraseña alternativa, privacidad y desvinculación.** RF-005–RF-007; RNF-001–RNF-003.
+- [x] **T6. Completar la contraseña alternativa, privacidad y desvinculación.** RF-005–RF-007; RNF-001–RNF-003.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_microsoft_account_security.py tests/test_personal_data_google.py tests/test_personal_data_account_erasure.py` prueba sesión y propósito vigentes, contraseña y TOTP, revocación y auditoría, exportación y borrado propios, sin cambio en membresías, buzón o Google.
   - Rojo → verde previsto: una cuenta solo-Microsoft no puede tramitar una prueba privada o desvincular → se mantiene el vínculo sin alternativa y se retira con la contraseña comprobada y segundo paso aplicable.
+  - Evidencia con PostgreSQL y `bracket_app`: `tests/test_microsoft_account_security.py`, `assert 404 == 401`, `assert 422 == 401`, `2 failed, 1 passed in 3.90s` → suites Microsoft, privacidad, TOTP, correo, Google, migración y esquemas, `511 passed in 113.62s (0:01:53)`.
 
 ## Bloque B — frontend, E2E y documentación
 
