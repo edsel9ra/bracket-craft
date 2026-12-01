@@ -13,9 +13,10 @@ Estado: aprobadas el 2026-12-01 («Apruebo el plan y las tareas.»). Registrar p
 - [x] **T3. Limitar el alta por cuenta e IP con el limitador existente.** RF-002; RNF-002.
   - Hecho cuando: `cd backend && pytest -q tests/test_organizations_additional_rate_limit.py tests/test_anonymous_rate_limits.py` verifica ambos límites, ventana, independencia del tenant, 429 con `Retry-After` y 503 sin escritura si Redis no responde.
   - Evidencia rojo → verde: `pytest -xq tests/test_organizations_additional_rate_limit.py`: `assert 201 == 429`, `1 failed in 1.13s` → con `tests/test_anonymous_rate_limits.py` además, `24 passed in 1.13s`.
-- [ ] **T4. Verificar compatibilidad de identidad, permisos y auditoría.** RF-003, RF-006–RF-008; RNF-001–RNF-002, RNF-004.
+- [x] **T4. Verificar compatibilidad de identidad, permisos y auditoría.** RF-003, RF-006–RF-008; RNF-001–RNF-002, RNF-004.
   - Hecho cuando: con PostgreSQL y datos demo, `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_organizations_additional_db.py tests/test_organizations_order.py tests/test_invitations.py tests/test_totp_role_gates.py tests/test_totp_google.py tests/test_google_accounts_db.py tests/test_organization_audit_catalog.py` verifica los contratos anteriores y que la titularidad nueva no concede acceso ajeno ni produce eventos de auditoría nuevos. Ejecutar `ruff check app tests`, `bandit -r app -ll`, `python -m compileall -q app` y el pytest general con y sin opt-in de BD.
-  - Evidencia rojo → verde pendiente: antes del alta no se puede comprobar la transición al rol nuevo → acceso conforme a TOTP y suites anteriores verdes.
+  - Evidencia rojo → verde: `RUN_DATABASE_TESTS=1 pytest -q tests/test_organizations_additional_db.py -k new_owner`: con una mutación revertida de la guarda TOTP solo en la base desechable, `assert (200 == 403)`, `1 failed, 6 deselected in 3.32s` → sin la mutación, la regresión pasó en las suites focalizadas. El inventario del esquema pasó de `sobran: [('POST', '/api/v1/organizations/additional', 'organizations.schemas.OrganizationCreateRequest')]` a 70 operaciones y los mismos 61 modelos de nivel superior.
+  - Regresión focalizada con demo: `2 failed, 185 passed in 55.40s`; ambos HTTP 401 de invitaciones se reprodujeron en `origin/main` (`2 failed, 36 deselected in 1.60s`), porque el cliente de esos tests no provee sesión al resolver el contexto. Sin demo, esas dos pruebas se omiten como en CI. No se alteraron invitaciones.
 
 ## Bloque B — frontend, E2E y documentación
 

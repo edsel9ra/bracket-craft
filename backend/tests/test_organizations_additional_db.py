@@ -6,8 +6,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.core.config import get_settings
+from app import main
 from app.core import rate_limit
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import create_access_token
 from app.main import api
@@ -30,6 +31,7 @@ async def additional_account(database_admin_url, monkeypatch):
         database = await db.fetchval("SELECT current_database()")
         engine = create_async_engine(make_url(application_database_url()).set(database=database))
         sessions = async_sessionmaker(engine)
+        monkeypatch.setattr(main, "SessionFactory", sessions)
 
         async def get_test_db():
             async with sessions() as session:
@@ -97,3 +99,54 @@ async def test_additional_rejections_leave_no_partial_organization(additional_ac
     assert await db.fetchval("SELECT count(*) FROM organizations") == 1
     assert await db.fetchval("SELECT count(*) FROM organization_users") == 1
     assert await db.fetchval("SELECT count(*) FROM roles") == 0
+
+
+async def test_new_owner_is_gated_by_totp_without_changing_source_access_or_audit(additional_account, monkeypatch):
+    client, db, user, source, member, session_id = additional_account
+    source_role = await db.fetchval("""
+        INSERT INTO roles (organization_id, role_definition_id, name, permissions)
+        SELECT $1, id, name, system_permissions FROM role_definitions WHERE code = 'operator'
+        RETURNING id
+    """, source)
+    await db.execute("""
+        INSERT INTO organization_user_roles (organization_id, organization_user_id, role_id)
+        VALUES ($1, $2, $3)
+    """, source, member, source_role)
+    current = "/api/v1/organizations/current"
+    source_headers = {"X-Organization-ID": str(source)}
+    assert (await client.get(current, headers=source_headers)).status_code == 200
+
+    created = await client.post(PATH, json=BODY, headers=source_headers)
+    assert created.status_code == 201, created.text
+    target = created.json()["id"]
+    destination = {"X-Organization-ID": target}
+    assert (await client.get(current, headers=source_headers)).status_code == 200
+    assert await db.fetchval("SELECT count(*) FROM administrative_audit_logs") == 0
+    assert await db.fetchval("SELECT count(*) FROM platform_audit_logs") == 0
+    assert await db.fetchval("SELECT count(*) FROM outbox_events") == 0
+
+    socket = {"organization_id": target, "token": create_access_token(user, session_id)}
+    enter_room = AsyncMock()
+    monkeypatch.setattr(main.sio, "enter_room", enter_room)
+    monkeypatch.setattr(main.sio, "save_session", AsyncMock())
+    monkeypatch.setattr(main, "emit_join_resync", AsyncMock())
+    monkeypatch.setattr(main, "connected_socket_sessions", {})
+    denied = await client.get(current, headers=destination)
+    assert denied.status_code == 403 and denied.json()["code"] == "TOTP_REQUIRED"
+    assert await main.connect("new-owner", {}, socket) is False
+    enter_room.assert_not_awaited()
+
+    await db.execute("""
+        INSERT INTO account_totp_factors (user_id, secret_encrypted, last_step)
+        VALUES ($1, decode('01', 'hex'), 0)
+    """, user)
+    assert (await client.get(current, headers=destination)).status_code == 200
+    assert await main.connect("new-owner", {}, socket) is True
+    enter_room.assert_awaited_once_with("new-owner", f"organization:{target}")
+
+    outsider, _, _, outsider_session = await seed(db)
+    outsider_token = create_access_token(outsider, outsider_session)
+    response = await client.get(current, headers={**destination, "Authorization": f"Bearer {outsider_token}"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Membresía no válida"
+    assert await main.connect("outsider", {}, {**socket, "token": outsider_token}) is False
