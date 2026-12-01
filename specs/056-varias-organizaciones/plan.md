@@ -1,6 +1,6 @@
 # Plan — Spec 056: Crear y cambiar entre organizaciones (F21)
 
-Estado: propuesto, pendiente de aprobación. La spec se aprobó el 2026-11-30.
+Estado: aprobado el 2026-12-01 («Apruebo el plan y las tareas.»). La spec se aprobó el 2026-11-30.
 
 ## 1. Alcance y bloques
 

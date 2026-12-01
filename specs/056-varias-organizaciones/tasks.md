@@ -1,6 +1,6 @@
 # Tareas — Spec 056: Crear y cambiar entre organizaciones (F21)
 
-Estado: propuestas, pendientes de aprobación. Registrar por tarea el comando y la salida literal en rojo antes del cambio y en verde después; no marcarla sin evidencia. Ejecutar las tareas por orden, una cada vez.
+Estado: aprobadas el 2026-12-01 («Apruebo el plan y las tareas.»). Registrar por tarea el comando y la salida literal en rojo antes del cambio y en verde después; no marcarla sin evidencia. Ejecutar las tareas por orden, una cada vez.
 
 ## Bloque A — migración y backend
 
