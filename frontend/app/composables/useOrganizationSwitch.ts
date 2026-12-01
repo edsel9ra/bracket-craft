@@ -19,9 +19,11 @@ export function useOrganizationSwitch() {
     organizationError.value = null;
     tournamentsStore.clear();
     auth.organizationId = nextOrganizationId;
+    const isCurrent = auth.captureOrganizationContext();
 
     try {
       await auth.verifyWorkspace();
+      if (!isCurrent()) return false;
       if (route.path === '/workspace') {
         await tournamentsStore.load();
       } else {
@@ -29,6 +31,7 @@ export function useOrganizationSwitch() {
       }
       return true;
     } catch (cause) {
+      if (!isCurrent() && auth.userId) return false;
       if (isTotpRequired(cause)) {
         if (route.path === '/account/totp') {
           const { redirect, ...query } = route.query;

@@ -65,6 +65,7 @@ test('054 review: enrollment offers a switch from a protected organization to an
   const auth = {
     userId: 'user',
     organizationId: 'A',
+    captureOrganizationContext: () => () => true,
     loadAccess: checkAccess,
     verifyWorkspace: checkAccess,
     logout: () => assert.fail('organization switching must not end the session'),
@@ -120,6 +121,7 @@ test('054 review: switching between protected organizations discards the old cal
   const calendar = '/workspace/tournaments/tournament-in-a/calendar?stage=stage-in-a';
   const auth = {
     organizationId: 'A',
+    captureOrganizationContext: () => () => true,
     async verifyWorkspace() {
       throw { status: 403, data: { code: 'TOTP_REQUIRED' } };
     },

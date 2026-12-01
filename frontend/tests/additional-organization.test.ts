@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
-import { shallowRef } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 
 import * as api from '../app/utils/api.ts';
 import { organizationCreationErrorKey } from '../app/utils/organizationCreation.ts';
@@ -35,7 +35,12 @@ test('additional creation maps only its applicable failures to localized keys', 
 function switchHarness(outcome?: object) {
   const calls: string[] = [];
   const auth = {
+    userId: 'user',
     organizationId: 'source',
+    captureOrganizationContext: () => {
+      const organization = auth.organizationId;
+      return () => auth.organizationId === organization;
+    },
     verifyWorkspace: async () => {
       calls.push(`verify:${auth.organizationId}`);
       if (auth.organizationId === 'new' && outcome) throw outcome;
@@ -85,4 +90,36 @@ test('enrollment keeps the new organization selected; access failure rolls back'
   assert.equal(failed.auth.organizationId, 'source');
   assert.deepEqual(failed.calls, ['clear', 'verify:new', 'verify:source']);
   assert.ok(failed.organizationError.value);
+});
+
+test('a late access response cannot restore permissions after a switch, including a round trip', async () => {
+  const organizationId = ref<string | null>('source');
+  let resolve!: (response: object) => void;
+  const response = new Promise<object>(done => { resolve = done; });
+  const exports = {} as { useAuthStore: () => {
+    access: { value: object | null };
+    loadAccess: () => Promise<unknown>;
+  } };
+  runInNewContext(ts.transpileModule(source('stores/auth.ts').replaceAll('import.meta.dev', 'true'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText, {
+    exports, computed, ref, watch,
+    require: (module: string) => ({
+      pinia: { defineStore: (_: string, setup: () => object) => setup },
+      '~/utils/organizationSelection': { organizationHistoryEntry: () => null },
+    })[module],
+    useCookie: () => ref('user'),
+    useApi: () => ({ request: () => response, organizationId }),
+    useI18n: () => ({}),
+  });
+  const auth = exports.useAuthStore();
+  const access = { organization_id: 'source', permissions: ['PRIVATE'] };
+  auth.access.value = access;
+  const pending = auth.loadAccess();
+  organizationId.value = 'new';
+  assert.equal(auth.access.value, null);
+  organizationId.value = 'source';
+  resolve(access);
+  await pending;
+  assert.equal(auth.access.value, null);
 });
