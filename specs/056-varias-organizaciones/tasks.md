@@ -20,9 +20,9 @@ Estado: aprobadas el 2026-12-01 («Apruebo el plan y las tareas.»). Registrar p
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T5. Añadir formulario y entrada al alta adicional sin requerir Workspace.** RF-001, RF-004; RNF-002–RNF-003.
+- [x] **T5. Añadir formulario y entrada al alta adicional sin requerir Workspace.** RF-001, RF-004; RNF-002–RNF-003.
   - Hecho cuando: `cd frontend && pnpm test` cubre alta inicial sin cambios, entrada para cuenta elegible, ausencia de membresías, acceso sin TOTP, error localizado, foco y bloqueo de doble envío.
-  - Evidencia rojo → verde pendiente: entrada adicional ausente → formulario y estados verificados.
+  - Evidencia rojo → verde: `node --test tests/additional-organization.test.ts`: `Error: ENOENT: no such file or directory` para la página nueva → con los tests de alta inicial, cuenta y temas, `ℹ pass 12`, `ℹ fail 0`.
 - [ ] **T6. Seleccionar la organización creada y continuar a Workspace o TOTP.** RF-004–RF-008; RNF-001, RNF-003–RNF-004.
   - Hecho cuando: `cd frontend && pnpm test` cubre nueva organización seleccionada y recordada, alta rechazada sin cambio de destino, recuperación tras alta confirmada con fallo de navegación, redirección TOTP de la 054 y vuelta a la organización anterior.
   - Evidencia rojo → verde pendiente: alta sin transición al destino → selección y rutas comprobadas.

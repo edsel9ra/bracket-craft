@@ -185,6 +185,7 @@ async function startGoogle() {
 <template>
   <EmailVerificationCard :title="t('totp.account')">
     <p v-if="error" ref="result" role="alert" tabindex="-1">{{ t(error.key, error.params) }}</p>
+    <NuxtLink v-if="requiresEnrollment && auth.organizations.length" to="/organization/new">{{ t('organization.additional.title') }}</NuxtLink>
     <div v-if="requiresEnrollment && auth.organizations.length > 1" class="field">
       <OrganizationSelect
         :disabled="busy || switchingOrganization"

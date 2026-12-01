@@ -10,13 +10,32 @@
 export type OrganizationCreationErrorKey =
   | 'organization.slugTaken'
   | 'organization.alreadyExists'
+  | 'organization.additional.ineligible'
+  | 'organization.additional.rateLimited'
+  | 'organization.additional.unavailable'
   | 'organization.error';
 
 export function organizationCreationErrorKey(
   code: unknown,
   status: unknown,
+  additional = false,
 ): OrganizationCreationErrorKey {
   if (code === 'ORGANIZATION_SLUG_TAKEN') return 'organization.slugTaken';
-  if (typeof status === 'number' && status === 409) return 'organization.alreadyExists';
+  if (additional) {
+    if (status === 403) return 'organization.additional.ineligible';
+    if (status === 429) return 'organization.additional.rateLimited';
+    if (status === 503) return 'organization.additional.unavailable';
+  } else if (status === 409) return 'organization.alreadyExists';
   return 'organization.error';
+}
+
+export function normalizeOrganizationSlug(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100);
 }
