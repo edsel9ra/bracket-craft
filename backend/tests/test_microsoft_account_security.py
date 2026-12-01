@@ -25,6 +25,8 @@ def mock_privacy_limit(monkeypatch):
 async def reauth(client, purpose, *, flow="privacy_reauth"):
     result = await callback(client, await start(client, flow=flow, purpose=purpose))
     assert "VERIFIED" in result.headers["Location"]
+    if flow == "totp_reauth":
+        assert f"action={purpose}" in result.headers["Location"]
 
 
 async def test_alternative_password_and_unlink_keep_account_security(oauth):

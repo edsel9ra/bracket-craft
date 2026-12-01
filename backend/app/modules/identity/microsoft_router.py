@@ -274,7 +274,8 @@ async def _proof(
         """), params | {"digest": digest(secrets.token_urlsafe(32)), "ttl": CHALLENGE_TTL_SECONDS})
         if accepted:
             extra = {"redirect": attempt.destination} if attempt.destination else {}
-            return _redirect(settings, "/account/totp", notice="MICROSOFT_TOTP_VERIFIED", **extra)
+            return _redirect(settings, "/account/totp", notice="MICROSOFT_TOTP_VERIFIED",
+                             action=attempt.purpose or "", **extra)
     else:
         accepted = await db.scalar(text("SELECT public.privacy_record_microsoft_proof(:session, :subject, :purpose)"), params)
         if accepted:

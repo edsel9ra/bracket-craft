@@ -8,7 +8,7 @@ export interface AccountSession {
 
 export type FirstStep = AccountSession | { next: 'totp' };
 export type SecondFactorProof = { type: 'totp' | 'recovery'; code: string };
-export type FirstFactorProof = { type: 'password'; password: string } | { type: 'google' };
+export type FirstFactorProof = { type: 'password'; password: string } | { type: 'google' } | { type: 'microsoft' };
 export type ManagementAction = 'setup' | 'replacement' | 'regenerate' | 'disable';
 export interface SetupMaterial { manual_key: string; qr_image: string }
 export interface RecoveryCodes { recovery_codes: string[] }

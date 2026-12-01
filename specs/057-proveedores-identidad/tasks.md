@@ -31,10 +31,11 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
-  - Pendiente de revisión del bloque A: distinguir en la pantalla TOTP el retorno Microsoft del de Google y enviar `first.type: "microsoft"` solo para la acción autorizada. La migración 076 evita anunciar la prueba Microsoft como Google; la interfaz no debe inferirla de `google_reauth_ready`.
+- [x] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
+  - La pantalla TOTP distingue el retorno de Microsoft por la acción explícita del callback, sin inferirlo de `google_reauth_ready`; el servidor sigue validando la prueba para esa acción y sesión.
   - Hecho cuando: `cd frontend && pnpm run lint && pnpm test && pnpm run typecheck` cubre visibilidad habilitada/deshabilitada, retorno seguro, correo, TOTP, errores, foco, eliminación del fragmento y confirmación explícita en ES/EN.
   - Rojo → verde previsto: falta la acción Microsoft y el retorno de correo → queda disponible solo cuando corresponde y no conserva el comprobante en la URL o almacenamiento.
+  - Evidencia: `node --test tests/microsoft-login.test.ts`, `ℹ fail 3` → suites Microsoft, Google y TOTP focalizadas: `ℹ pass 22`, `ℹ fail 0`.
 - [ ] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
   - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck` cubre sin vínculo, vínculo pendiente, éxito, error, prueba reciente en TOTP/Privacidad, contraseña alternativa y salida tras revocar sesión. Las páginas funcionan sin organización.
   - Rojo → verde previsto: Cuenta no dispone de controles Microsoft → vincular y retirar requiere las pruebas previstas y conserva las opciones de Google.
