@@ -17,7 +17,7 @@ function onChange(event: Event) {
     @change="onChange"
   >
     <option v-for="organization in auth.organizations" :key="organization.id" :value="organization.id">
-      {{ organization.name }}
+      {{ organization.name }} ({{ organization.slug }})
     </option>
   </select>
 </template>

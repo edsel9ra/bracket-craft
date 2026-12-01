@@ -5,7 +5,7 @@ import type { RouteLocationNormalized } from 'vue-router';
 
 export default defineNuxtRouteMiddleware(async (to: RouteLocationNormalized) => {
   const auth = useAuthStore();
-  const { organizationId } = useApi();
+  const { organizationId, request } = useApi();
 
   if (!auth.userId || !organizationId.value) {
     return navigateTo({
@@ -14,10 +14,14 @@ export default defineNuxtRouteMiddleware(async (to: RouteLocationNormalized) => 
     });
   }
 
+  const isCurrent = auth.captureOrganizationContext();
   try {
-    await useApi().request('/organizations/current');
+    await request('/organizations/current');
+    if (!isCurrent()) return abortNavigation();
     await auth.loadAccess();
+    if (!isCurrent()) return abortNavigation();
   } catch (cause) {
+    if (!isCurrent()) return abortNavigation();
     if (isTotpRequired(cause)) return navigateTo(totpRedirect('/account/totp', to.fullPath));
     if (isUnauthorized(cause) || isNotFound(cause)) {
       await auth.logout();
