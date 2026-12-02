@@ -37,6 +37,11 @@ const preview = ref<ErasurePreview | null>(null);
 const blocked = computed(() => preview.value?.platform_blocked || preview.value?.organizations.some(org => org.blocked));
 const newPassword = computed(() => action.value === 'set_password' || action.value === 'set_microsoft_password');
 const usesPassword = computed(() => hasPassword.value || newPassword.value);
+const privacyIntro = computed(() => {
+  if (!ready.value || (!linked.value && !microsoftLinked.value)) return t('privacy.intro');
+  if (linked.value && microsoftLinked.value) return t('privacy.introBothProviders');
+  return t('privacy.introProvider', { provider: linked.value ? 'Google' : 'Microsoft' });
+});
 let generation = 0;
 let confirming = false;
 
@@ -181,11 +186,12 @@ async function submit() {
     } else if (selected === 'erasure' && preview.value) {
       await api.eraseAccount(caseId.value, { ...proof, confirmation: preview.value.confirmation });
     } else if (selected === 'set_password' || selected === 'set_microsoft_password') {
-      const setPassword = selected === 'set_microsoft_password' ? api.setMicrosoftPassword : api.setGooglePassword;
+      const isMicrosoft = selected === 'set_microsoft_password';
+      const setPassword = isMicrosoft ? api.setMicrosoftPassword : api.setGooglePassword;
       await setPassword(password.value, proof.totp_code);
       if (current()) {
         hasPassword.value = true;
-        notice.value = t('privacy.passwordSet');
+        notice.value = t('privacy.passwordSet', { provider: isMicrosoft ? 'Microsoft' : 'Google' });
       }
     } else if (selected === 'unlink') {
       await api.unlinkGoogle(proof);
@@ -214,7 +220,7 @@ async function download() {
     <Surface as="section" class="privacy-card">
       <NuxtLink :to="auth.organizationId ? '/workspace' : '/organization'">{{ t('common.back') }}</NuxtLink>
       <h1>{{ t('privacy.title') }}</h1>
-      <p>{{ t('privacy.intro') }}</p>
+      <p>{{ privacyIntro }}</p>
       <p v-if="typeof route.query.error === 'string'" role="alert">
         {{ t(route.query.error.startsWith('MICROSOFT_') ? microsoftErrorKey(route.query.error) : 'privacy.googleError') }}
       </p>
