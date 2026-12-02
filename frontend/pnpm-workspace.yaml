@@ -14,5 +14,10 @@ overrides:
   # GHSA-3g3m-2fjr-6pw4 / GHSA-g3hv-75wg-m249: retirar cuando @vercel/nft y ESLint declaren glob >=14 y minimatch >=11.
   "glob@13": "^14.0.2"
   "minimatch@10": "^11.0.1"
+  # GHSA-37g9-w4hg-h9qr: engine.io-client aún exige ws ~8.21.0.
+  "engine.io-client>ws": "^8.23.0"
+  # GHSA-25mm-r35j-6hgm: @mapbox/node-pre-gyp aún exige tar ^7.4.0.
+  # tar 8 rompe la extracción de node-pre-gyp install; la instalación y el build de este repo no usan esa ruta.
+  "@mapbox/node-pre-gyp>tar": "^8.0.0"
   serialize-javascript: ">=7.1.3"
   node-forge: ">=1.4.1"
