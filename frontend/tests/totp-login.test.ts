@@ -62,6 +62,33 @@ test('054 review: Workspace destinations require an organization after sign-in',
   assert.equal(await staff('/account/totp'), '/account/totp');
 });
 
+test('local sign-in creates a session then opens the first organization form unless an invitation takes priority', async () => {
+  const source = read('pages/login.vue');
+  const submit = source.slice(source.indexOf('async function submit('), source.indexOf('</script>'));
+  for (const [query, expected] of [
+    [undefined, '/organization'],
+    ['/invitations/example?source=mail', '/invitations/example?source=mail'],
+    ['//external.invalid', '/organization'],
+  ] as const) {
+    const routes: unknown[] = [];
+    const auth = {
+      organizationId: null,
+      error: null,
+      login: async () => ({ user_id: 'user', organization_id: null }),
+    };
+    const loginLanding = createLoginLanding(auth, async () => { throw { status: 403 }; });
+    const runSubmit = runInNewContext(ts.transpile(submit + '\nsubmit'), {
+      formTouched: { value: false }, emailError: { value: null }, passwordError: { value: null },
+      isRegister: { value: false }, email: { value: 'user@example.test' }, password: { value: 'fixture-password' },
+      auth, requestedDestination: { value: totpDestination(query) }, loginLanding,
+      navigateTo: (target: unknown) => { routes.push(target); }, t: (key: string) => key,
+    }) as () => Promise<void>;
+    await runSubmit();
+    assert.deepEqual(routes, [expected]);
+    assert.equal(auth.error, null);
+  }
+});
+
 test('054: only a completed first step is adopted as a session', async () => {
   const adopted: string[] = [];
   const adopt = async ({ user_id }: { user_id: string }) => { adopted.push(user_id); };

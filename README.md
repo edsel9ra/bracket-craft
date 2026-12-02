@@ -154,7 +154,7 @@ El acceso con Google usa **solo el flujo de redirección con código**: el naveg
 
 **Cuentas y vinculación.** Una cuenta creada con Google nace sin contraseña y con su identidad en la misma transacción. Una cuenta local con contraseña recibe `ACCOUNT_EXISTS_PASSWORD` y debe entrar con su contraseña y vincular desde **`/account/google`**; la vinculación exige que el correo verificado coincida, no emite ni revoca sesión y nunca reescribe `users.email`. Un identificador de Google ya vinculado a otra cuenta responde `LINK_IDENTITY_TAKEN`.
 
-**Organización opcional.** Una sesión sin organización llega a **`/organization`** (también enlazada desde `/login`): nombre e identificador explícitos, sin creación automática. «Ahora no» conserva la cuenta y la sesión y muestra el aviso de organización no activa.
+**Organización opcional.** Tras iniciar sesión sin una organización activa, se abre directamente **`/organization`** si el flujo no tiene otro destino prioritario (por ejemplo, una invitación). Se piden nombre e identificador explícitos; no se crea ninguna organización automáticamente. «Ahora no» conserva la cuenta y la sesión y muestra el aviso de organización no activa.
 
 **Retiro del camino anterior.** `POST /auth/google` (el que aceptaba un `access_token` del navegador) responde **410** `{"detail": …, "code": "GOOGLE_IDENTITY_INVALID"}` antes de leer el cuerpo, sin rate limit, proveedor ni escritura. Un cliente antiguo recibe un rechazo estable, no un 404.
 
