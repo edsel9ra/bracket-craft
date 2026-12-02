@@ -4,7 +4,6 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import jwt
@@ -20,10 +19,12 @@ from app import main  # noqa: E402
 from app.core.database import SessionFactory, set_rls_context  # noqa: E402
 from app.core.outbox import enqueue_outbox  # noqa: E402
 from app.core.security import create_access_token, decode_access_token_claims  # noqa: E402
+from app.modules.identity import microsoft_router  # noqa: E402
 from scripts import seed_demo as seed  # noqa: E402
+from tests.microsoft_e2e_fixture import DIRECTORY, MicrosoftFixture, pop_mail  # noqa: E402
 
 
-DIRECTORY = Path('/harness')
+microsoft = MicrosoftFixture()
 tenants = {}
 tenant_states = {}
 mode = {'authorization_failure': False, 'revalidation_failure': False, 'pause_maintenance': False}
@@ -124,6 +125,10 @@ async def create_tenant():
 async def command(data):
     global barrier
     action = data['action']
+    if action == 'microsoft_authorize':
+        return microsoft.authorize(data)
+    if action == 'microsoft_mail':
+        return pop_mail(data['id'])
     if action == 'bootstrap':
         return [await create_tenant(), await create_tenant()]
     if action == 'mode':
@@ -293,6 +298,7 @@ original_lifespan = main.api.router.lifespan_context
 @asynccontextmanager
 async def lifespan(app):
     DIRECTORY.mkdir(parents=True, exist_ok=True)
+    microsoft_router.provider = microsoft
     main.private_delivery.authorizer = AuthorizationFixture()
     main.private_delivery.validate_context = revalidate
     main.revalidate_socket_sessions_cycle = cycle

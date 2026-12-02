@@ -20,8 +20,9 @@ def test_production_settings_reject_development_secrets():
         Settings(app_env="production")
 
 
-def test_production_settings_accept_explicit_secrets():
-    settings = Settings(
+@pytest.mark.parametrize("microsoft_configured", [False, True])
+def test_production_settings_accept_explicit_secrets(microsoft_configured):
+    parameters = dict(
         app_env="production",
         database_url="postgresql+asyncpg://bracket_app:production-password@db:5432/bracket_craft",
         jwt_secret="production-secret-" + "x" * 48,
@@ -32,8 +33,17 @@ def test_production_settings_accept_explicit_secrets():
         storage_secret_key="production-storage-secret",
         auth_cookie_secure=True,
     )
+    redirect = "http://localhost:8000/api/v1/auth/microsoft/callback"
+    if microsoft_configured:
+        with pytest.raises(ValidationError, match="MICROSOFT_REDIRECT_URI"):
+            Settings(**parameters, microsoft_redirect_uri=redirect, microsoft_client_id="fixture",
+                     microsoft_client_secret="fixture")
+        return
+    settings = Settings(**parameters, microsoft_redirect_uri=redirect, microsoft_client_id="",
+                        microsoft_client_secret="")
 
     assert settings.app_env == "production"
+    assert not settings.microsoft_oauth_enabled
     assert DEVELOPMENT_DATABASE_PASSWORD not in settings.database_url
     assert settings.jwt_secret != DEVELOPMENT_JWT_SECRET
     assert settings.player_data_key != DEVELOPMENT_PLAYER_DATA_KEY

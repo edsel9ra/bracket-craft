@@ -45,7 +45,7 @@ onMounted(async () => {
       <p class="eyebrow">Bracket Craft</p>
       <h1>{{ t('auth.workspaceAccess') }}</h1>
       <p class="callback-status" role="status" aria-live="polite">
-        {{ t('google.waiting') }}
+        {{ t('common.loading') }}
       </p>
     </Surface>
   </main>

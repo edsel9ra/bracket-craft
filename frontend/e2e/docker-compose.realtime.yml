@@ -1,5 +1,14 @@
 services:
   api:
     command: python -m uvicorn tests.realtime_e2e_server:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      MICROSOFT_CLIENT_ID: bracket-craft-e2e
+      MICROSOFT_CLIENT_SECRET: e2e-only-synthetic
+      MICROSOFT_REDIRECT_URI: http://localhost:8000/api/v1/auth/microsoft/callback
+      MICROSOFT_ONBOARDING_ENABLED: "true"
+    volumes:
+      - ./frontend/.auth/realtime:/harness
+  worker:
+    command: python -m tests.realtime_e2e_worker
     volumes:
       - ./frontend/.auth/realtime:/harness

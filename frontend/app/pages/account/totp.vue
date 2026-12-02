@@ -6,14 +6,17 @@ import TotpRecoveryCodes from '~/components/totp/TotpRecoveryCodes.vue';
 import TotpSetupForm from '~/components/totp/TotpSetupForm.vue';
 import Button from '~/components/ui/Button.vue';
 import FormField from '~/components/ui/FormField.vue';
+import { microsoftTotpAction } from '~/utils/microsoftAuth';
 import { currentPasswordError } from '~/utils/passwordRecovery';
 import { isTotpRequired, managementActions, totpError, totpRedirect, type FirstFactorProof, type ManagementAction, type SecondFactorProof, type SetupMaterial, type TotpStatus } from '~/utils/totp';
 
 definePageMeta({ middleware: ['session'] });
 
 const api = useTotp();
+const microsoft = useMicrosoft();
 const auth = useAuthStore();
 const route = useRoute();
+const router = useRouter();
 const loginDestination = computed(() => totpRedirect('/login', route.query.redirect));
 const { t } = useI18n();
 const { switchingOrganization, organizationError, switchOrganization } = useOrganizationSwitch();
@@ -24,7 +27,7 @@ const codes = shallowRef<string[]>([]);
 const action = shallowRef<ManagementAction | null>(null);
 const password = shallowRef('');
 const passwordTouched = shallowRef(false);
-const passwordValidation = computed(() => useGoogle.value ? null : currentPasswordError(password.value));
+const passwordValidation = computed(() => useGoogle.value || useMicrosoftProof.value ? null : currentPasswordError(password.value));
 const passwordError = computed(() => {
   const invalid = passwordTouched.value && passwordValidation.value;
   return invalid ? t(invalid.key, 'params' in invalid ? invalid.params : undefined) : null;
@@ -33,6 +36,9 @@ const passwordId = useId();
 const hasPassword = shallowRef(false);
 const googleAvailable = shallowRef(false);
 const useGoogle = shallowRef(false);
+const microsoftAvailable = shallowRef(false);
+const microsoftProof = shallowRef<ManagementAction | null>(null);
+const useMicrosoftProof = computed(() => microsoftProof.value !== null && microsoftProof.value === action.value);
 const busy = shallowRef(false);
 const error = shallowRef<ReturnType<typeof totpError> | null>(null);
 const ended = shallowRef(false);
@@ -57,6 +63,7 @@ function clear() {
   password.value = '';
   passwordTouched.value = false;
   action.value = null;
+  microsoftProof.value = null;
   error.value = null;
   status.value = null;
   busy.value = false;
@@ -86,8 +93,12 @@ async function run(task: (current: () => boolean) => Promise<void>) {
 
 async function load() {
   await run(async (current) => {
-    const [nextStatus, local, enabled] = await Promise.all([api.status(), api.hasPassword(), auth.googleStatus()]);
-    const linked = enabled && await auth.googleLinkStatus();
+    const [nextStatus, local, enabled, microsoftEnabled] = await Promise.all([
+      api.status(), api.hasPassword(), auth.googleStatus(), microsoft.status(),
+    ]);
+    const [linked, microsoftLinked] = await Promise.all([
+      enabled && auth.googleLinkStatus(), microsoftEnabled && microsoft.linked().catch(() => false),
+    ]);
     if (!current()) return;
     if (nextStatus.required && !nextStatus.active && !auth.organizations.length) {
       await auth.loadOrganizations({ preferredOrganizationId: auth.organizationId });
@@ -97,6 +108,15 @@ async function load() {
     hasPassword.value = local;
     googleAvailable.value = linked;
     useGoogle.value = nextStatus.google_reauth_ready || !local;
+    microsoftAvailable.value = microsoftLinked;
+    const returned = microsoftTotpAction(route.query.notice, route.query.action);
+    if (returned && microsoftLinked && actions.value.includes(returned)) {
+      action.value = returned;
+      microsoftProof.value = returned;
+      await router.replace({ path: route.path, query: loginDestination.value.query });
+      await nextTick();
+      if (current()) actionTitle.value?.focus();
+    }
     if (typeof route.query.error === 'string') {
       error.value = { key: 'totp.error.invalid' };
       await nextTick();
@@ -116,6 +136,7 @@ async function pick(next: ManagementAction) {
   password.value = '';
   passwordTouched.value = false;
   action.value = next;
+  microsoftProof.value = null;
   await nextTick();
   actionTitle.value?.focus();
 }
@@ -125,8 +146,9 @@ async function submit(proof?: SecondFactorProof) {
   if (!selected || (selected !== 'setup' && !proof)) return;
   passwordTouched.value = true;
   if (passwordValidation.value) return;
-  const first: FirstFactorProof = useGoogle.value ? { type: 'google' } : { type: 'password', password: password.value };
-  if (useGoogle.value && !status.value?.google_reauth_ready) return;
+  const first: FirstFactorProof = microsoftProof.value === selected ? { type: 'microsoft' }
+    : useGoogle.value ? { type: 'google' } : { type: 'password', password: password.value };
+  if (first.type === 'google' && !status.value?.google_reauth_ready) return;
   password.value = '';
   passwordTouched.value = false;
   await run(async (current) => {
@@ -169,6 +191,7 @@ async function cancel() {
     if (!current()) return;
     material.value = null;
     action.value = null;
+    microsoftProof.value = null;
     password.value = '';
     if (status.value) status.value = { ...status.value, setup_pending: false, google_reauth_ready: false };
   });
@@ -177,6 +200,15 @@ async function cancel() {
 async function startGoogle() {
   await run(async (current) => {
     const url = await api.startGoogle(loginDestination.value.query.redirect);
+    if (current()) window.location.assign(url);
+  });
+}
+
+async function startMicrosoft() {
+  const purpose = action.value;
+  if (!purpose || !microsoftAvailable.value) return;
+  await run(async (current) => {
+    const url = await microsoft.start({ flow: 'totp_reauth', purpose }, loginDestination.value.query.redirect);
     if (current()) window.location.assign(url);
   });
 }
@@ -213,15 +245,18 @@ async function startGoogle() {
       <p v-if="status.required">{{ t('totp.required') }}</p>
       <template v-if="action">
         <h2 ref="actionTitle" tabindex="-1">{{ t(labels[action]) }}</h2>
-        <Button v-if="googleAvailable && hasPassword" variant="secondary" @click="useGoogle = !useGoogle; password = ''; passwordTouched = false">
+        <Button v-if="!useMicrosoftProof && googleAvailable && hasPassword" variant="secondary" @click="useGoogle = !useGoogle; password = ''; passwordTouched = false">
           {{ t(useGoogle ? 'totp.usePassword' : 'totp.useGoogle') }}
         </Button>
-        <Button v-if="useGoogle && googleAvailable && !status.google_reauth_ready" :busy="busy" @click="startGoogle">
+        <Button v-if="microsoftAvailable && !useMicrosoftProof" variant="secondary" :busy="busy" @click="startMicrosoft">
+          {{ t('microsoft.continue') }}
+        </Button>
+        <Button v-if="!useMicrosoftProof && useGoogle && googleAvailable && !status.google_reauth_ready" :busy="busy" @click="startGoogle">
           {{ t('totp.useGoogle') }}
         </Button>
-        <template v-else-if="hasPassword || status.google_reauth_ready">
+        <template v-else-if="hasPassword || status.google_reauth_ready || useMicrosoftProof">
           <form v-if="action === 'setup'" class="totp-first" @submit.prevent="submit()">
-            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
+            <FormField v-if="!useGoogle && !useMicrosoftProof" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
               <template #default="{ id, ariaDescribedby, ariaInvalid }">
                 <input :id="id" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" :aria-describedby="ariaDescribedby" :aria-invalid="ariaInvalid ? true : undefined">
               </template>
@@ -229,14 +264,14 @@ async function startGoogle() {
             <Button type="submit" :busy="busy">{{ t('totp.activate') }}</Button>
           </form>
           <TotpProofForm v-else :busy="busy" @verify="submit">
-            <FormField v-if="!useGoogle" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
+            <FormField v-if="!useGoogle && !useMicrosoftProof" :for-id="passwordId" :label="t('totp.password')" :error="passwordError">
               <template #default="{ id, ariaDescribedby, ariaInvalid }">
                 <input :id="id" v-model="password" type="password" autocomplete="current-password" required :disabled="busy" :aria-describedby="ariaDescribedby" :aria-invalid="ariaInvalid ? true : undefined">
               </template>
             </FormField>
           </TotpProofForm>
         </template>
-        <p v-else>{{ t('totp.error.unavailable') }}</p>
+        <p v-else-if="!microsoftAvailable">{{ t('totp.error.unavailable') }}</p>
         <Button variant="secondary" :disabled="busy" @click="cancel">{{ t('common.cancel') }}</Button>
       </template>
       <template v-else-if="status.setup_pending">

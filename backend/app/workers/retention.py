@@ -63,6 +63,7 @@ async def purge_account_recovery_once(now: datetime) -> tuple[int, int]:
                         SELECT r.tokens_deleted, r.jobs_deleted,
                                public.purge_account_totp_pending(:now, :batch_limit)
                         FROM public.purge_account_recovery_records(:cutoff, :batch_limit) r
+                        CROSS JOIN public.purge_microsoft_mail(:batch_limit, FALSE)
                     """),
                     {"cutoff": cutoff, "now": now, "batch_limit": PURGE_BATCH_LIMIT},
                 )

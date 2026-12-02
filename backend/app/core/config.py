@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     google_client_secret: str | None = None
     google_audience: str | None = None
     google_redirect_uri: str | None = None
+    microsoft_client_id: str | None = None
+    microsoft_client_secret: SecretStr | None = None
+    microsoft_redirect_uri: str | None = None
+    microsoft_onboarding_enabled: bool = False
     jwt_issuer: str = "bracket-craft-api"
     jwt_audience: str = "bracket-craft-web"
     player_data_key: str = Field(default=DEVELOPMENT_PLAYER_DATA_KEY, min_length=32)
@@ -99,6 +103,8 @@ class Settings(BaseSettings):
     @field_validator(
         "google_audience",
         "google_redirect_uri",
+        "microsoft_client_id",
+        "microsoft_redirect_uri",
         "storage_signing_endpoint_url",
         mode="after",
     )
@@ -170,6 +176,12 @@ class Settings(BaseSettings):
                 self.google_audience = self.google_client_id
             if self.google_audience != self.google_client_id:
                 raise ValueError("GOOGLE_AUDIENCE debe coincidir con GOOGLE_CLIENT_ID")
+        if self.microsoft_oauth_enabled:
+            redirect = urlparse(self.microsoft_redirect_uri)
+            allowed_schemes = {"http", "https"} if environment in DEVELOPMENT_ENVS else {"https"}
+            if (redirect.scheme not in allowed_schemes or not redirect.hostname
+                    or redirect.username is not None or redirect.query or redirect.fragment):
+                raise ValueError("MICROSOFT_REDIRECT_URI debe ser una URL absoluta de retorno fija")
         return self
 
     @property
@@ -183,6 +195,13 @@ class Settings(BaseSettings):
         return any(
             value not in (None, "")
             for value in (self.google_client_id, self.google_client_secret, self.google_audience)
+        )
+
+    @property
+    def microsoft_oauth_enabled(self) -> bool:
+        return bool(
+            self.microsoft_client_id and self.microsoft_redirect_uri
+            and self.microsoft_client_secret and self.microsoft_client_secret.get_secret_value().strip()
         )
 
 
