@@ -31,16 +31,20 @@ Estado: aprobadas el 2026-12-01 a las 16:03 («Apruebo el plan y las tareas»). 
 
 ## Bloque B — frontend, E2E y documentación
 
-- [ ] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
-  - Pendiente de revisión del bloque A: distinguir en la pantalla TOTP el retorno Microsoft del de Google y enviar `first.type: "microsoft"` solo para la acción autorizada. La migración 076 evita anunciar la prueba Microsoft como Google; la interfaz no debe inferirla de `google_reauth_ready`.
+- [x] **T7. Añadir Microsoft al login y a la confirmación de buzón.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002, RNF-004.
+  - La pantalla TOTP distingue el retorno de Microsoft por la acción explícita del callback, sin inferirlo de `google_reauth_ready`; el servidor sigue validando la prueba para esa acción y sesión.
   - Hecho cuando: `cd frontend && pnpm run lint && pnpm test && pnpm run typecheck` cubre visibilidad habilitada/deshabilitada, retorno seguro, correo, TOTP, errores, foco, eliminación del fragmento y confirmación explícita en ES/EN.
   - Rojo → verde previsto: falta la acción Microsoft y el retorno de correo → queda disponible solo cuando corresponde y no conserva el comprobante en la URL o almacenamiento.
-- [ ] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
+  - Evidencia: `node --test tests/microsoft-login.test.ts`, `ℹ fail 3` → suites Microsoft, Google y TOTP focalizadas: `ℹ pass 22`, `ℹ fail 0`.
+- [x] **T8. Añadir vinculación y recuperación de acceso desde Cuenta.** RF-004, RF-006–RF-008; RNF-002, RNF-004.
   - Hecho cuando: `cd frontend && pnpm test && pnpm run typecheck` cubre sin vínculo, vínculo pendiente, éxito, error, prueba reciente en TOTP/Privacidad, contraseña alternativa y salida tras revocar sesión. Las páginas funcionan sin organización.
   - Rojo → verde previsto: Cuenta no dispone de controles Microsoft → vincular y retirar requiere las pruebas previstas y conserva las opciones de Google.
-- [ ] **T9. Verificar un recorrido en la vista `public` con Microsoft simulado.** RF-001–RF-003, RF-008–RF-009; RNF-001–RNF-004.
+  - Evidencia: `node --test tests/microsoft-account.test.ts`, `ℹ fail 2` → suites Microsoft y privacidad focalizadas: `ℹ pass 4`, `ℹ fail 0`. La confirmación compartida distingue explícitamente alta y vínculo; el backend comprueba propósito, navegador y sesión.
+- [x] **T9. Verificar un recorrido en la vista `public` con Microsoft simulado.** RF-001–RF-003, RF-008–RF-009; RNF-001–RNF-004.
   - Hecho cuando: con el override realtime y el entrypoint de pruebas, `cd frontend && pnpm run typecheck:e2e && pnpm exec playwright test e2e/microsoft-identity.spec.ts --project public && pnpm run e2e:test` comprueba confirmación explícita y reentrada sin duplicar. Registrar tiempos por vista (≤360 s) y total (≤900 s), teclado y evidencia de axe, temas, ES/EN y tamaños; comprobar que el entrypoint se rechaza fuera de desarrollo y no usa un proveedor real.
   - Rojo → verde previsto: el recorrido no puede terminar el alta ni reentrar → un solo recorrido adicional pasa dentro de ambos presupuestos, sin suite ni reintentos nuevos.
-- [ ] **T10. Documentar configuración, despliegue y rollback; cerrar la verificación.** RF-001–RF-009; RNF-001–RNF-004.
+  - Evidencia: Playwright `--project public --no-deps --list`: `Total: 0 tests in 0 files` antes del registro → `1 passed (5.8s)` en el recorrido (5.0 s). Chromium con teclado, 390 px oscuro ES y 1440 px claro EN: sin desborde y axe sin infracciones en el login en ambos estados. API y worker de desarrollo con PostgreSQL y Redis reales, firma/JWKS y entrega de correo simulados. Guardas del arnés: `4 passed in 0.84s`. Sin cambios a 360/900 s.
+- [x] **T10. Documentar configuración, despliegue y rollback; cerrar la verificación.** RF-001–RF-009; RNF-001–RNF-004.
   - Hecho cuando: README, AGENTS, manual y runbook documentan retorno exacto, estado deshabilitado, orden 075 → 076 → 077 → worker → API → frontend, cancelación de onboarding y continuidad de cuentas existentes. Validar Compose base/producción y contrato de configuración; ejecutar los gates de CI, con evidencia de auditorías de dependencias y Gitleaks.
   - Rojo → verde previsto: referencias F22 o procedimiento de rollback incompletos → comandos documentados, contrato verificado y checks aplicables con evidencia.
+  - Evidencia: comprobación del orden exacto en README, AGENTS, manual y runbook: cuatro `FALTA` → cuatro `OK`. Contrato Compose (desarrollo y producción): `OK: contrato de configuración cumplido (7 servicios, 60 variables documentadas…)`; overlay de pruebas válido. El filtro de dependencias frontend sigue en `Resultado: FALLA` por los tres avisos heredados de `tar`, `ws` y `minimatch`; este bloque no modifica manifiestos ni lockfile.

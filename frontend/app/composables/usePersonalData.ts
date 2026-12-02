@@ -42,6 +42,10 @@ export function usePersonalData() {
       request<undefined>('/privacy/account/google/password', { method: 'POST', body: { confirmed: true, new_password, totp_code } }),
     unlinkGoogle: (body: PrivacyProof) =>
       request<undefined>('/privacy/account/google/unlink', { method: 'POST', body }),
+    setMicrosoftPassword: (new_password: string, totp_code?: string) =>
+      request<undefined>('/privacy/account/microsoft/password', { method: 'POST', body: { confirmed: true, new_password, totp_code } }),
+    unlinkMicrosoft: (body: PrivacyProof) =>
+      request<undefined>('/privacy/account/microsoft/unlink', { method: 'POST', body }),
     listPlayer: (offset: number) => request<PlayerPrivacyCase[]>(player, { query: { offset }, retry: 0 }),
     openPlayer: (body: PlayerPrivacyRequest) => request<{ id: string }>(player, { method: 'POST', body }),
     erasePlayer: (id: string) => request<undefined>(`${player}/${id}/erase`, { method: 'POST' }),

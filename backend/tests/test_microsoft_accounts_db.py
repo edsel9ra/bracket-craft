@@ -97,7 +97,7 @@ async def test_link_needs_same_session_for_verified_mailbox_and_preserves_tenant
     assert await db.fetchval("""
         SELECT count(*) FROM account_security_events WHERE user_id = $1 AND event_type = 'microsoft_linked'
     """, LOCAL) == 1
-    assert (await client.get(f"{MS}/link")).json() == {"linked": True}
+    assert (await client.get(f"{MS}/link")).json() == {"linked": True, "can_link": True}
     assert [org["id"] for org in (await client.get("/api/v1/organizations")).json()] == [str(owned)]
     path = "/api/v1/organizations/current"
     assert (await client.get(path, headers={"X-Organization-ID": str(owned)})).status_code == 200

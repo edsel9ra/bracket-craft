@@ -43,7 +43,7 @@ export default defineConfig({
     },
     {
       name: 'public',
-      testMatch: /(?:realtime-public|public-polish|theme-public|password-recovery|public-seo|email-verification|totp)\.spec\.ts/,
+      testMatch: /(?:realtime-public|public-polish|theme-public|password-recovery|public-seo|email-verification|totp|microsoft-identity)\.spec\.ts/,
       dependencies: ['setup'],
       use: { storageState },
     },

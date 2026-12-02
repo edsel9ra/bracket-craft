@@ -137,10 +137,29 @@ async def test_link_and_reauth_cannot_cross_sessions(oauth):
     assert "MICROSOFT_IDENTITY_INVALID" in (await callback(client, link, UNLINKED)).headers["Location"]
     state = await start(client, flow="privacy_reauth", purpose="export")
     response = await callback(client, state)
-    assert response.headers["Location"].endswith("/account/privacy?notice=MICROSOFT_PRIVACY_VERIFIED")
+    assert response.headers["Location"].endswith("/account/privacy?notice=MICROSOFT_PRIVACY_VERIFIED&action=export")
     assert get_settings().auth_cookie_name not in response.cookies
     assert await db.fetchval("SELECT purpose FROM privacy_microsoft_proofs") == "export"
     assert await db.fetchval("SELECT count(*) FROM microsoft_mail_operations") == 0
+
+
+async def test_microsoft_erasure_returns_the_original_case(oauth):
+    client, db, _ = oauth
+    await sign_in_existing(client, db)
+    path = "/api/v1/privacy/account/requests"
+    opened = await client.post(path, json={"purpose": "erasure"})
+    assert opened.status_code == 201
+    case = opened.json()["id"]
+    state = await start(client, flow="privacy_reauth", purpose="erasure", erasure_case=case)
+    result = await callback(client, state)
+    assert parse_qs(urlsplit(result.headers["Location"]).query) == {
+        "notice": ["MICROSOFT_PRIVACY_VERIFIED"], "action": ["erasure"], "erasure_case": [case],
+    }
+    assert (await client.get(f"{path}/{case}/erasure-preview")).status_code == 200
+    for flow, purpose, value in [("privacy_reauth", "export", case), ("privacy_reauth", "erasure", "invalid")]:
+        assert (await client.post(f"{MS}/start", json={
+            "flow": flow, "purpose": purpose, "erasure_case": value,
+        })).status_code == 422
 
 
 async def test_unlinked_and_cancelled_returns_do_not_create_account(oauth):
