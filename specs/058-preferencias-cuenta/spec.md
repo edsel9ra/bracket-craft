@@ -1,6 +1,10 @@
 # Spec 058 — Tema y preferencias sincronizados con la cuenta (F23)
 
-Estado: borrador (2026-12-02). Pendiente de clarificación y aprobación.
+Estado: borrador (2026-12-02). Clarificado; pendiente de aprobación.
+
+## Decisiones del usuario (2026-12-02)
+
+El usuario respondió «Todas (a)» a DA-1–DA-4. Las decisiones se incorporan en RF-002, RF-004, RF-005 y RF-006, respectivamente.
 
 ## Contexto y objetivo
 
@@ -28,18 +32,18 @@ La 032 definió las preferencias de presentación como locales, no como atributo
 ## Definiciones
 
 - **Preferencia local:** elección de presentación de ese navegador, independiente de la cuenta. El valor por defecto no cuenta como una elección explícita.
-- **Preferencia guardada en la cuenta:** elección personal confirmada, compartida entre sesiones del mismo titular con el alcance y la propagación que se acuerden.
+- **Preferencia guardada en la cuenta:** elección personal confirmada, compartida entre sesiones del mismo titular según RF-006.
 - **Sistema:** elección de tema que sigue el esquema del dispositivo actual; no es el color que resultó en el dispositivo que guardó la elección.
 - **Vistas públicas:** portada y páginas de consulta pública de torneos, accesibles sin sesión.
 
 ## Requisitos funcionales
 
 - **RF-001.** MIENTRAS la persona no tenga una sesión válida, EL SISTEMA permitirá cambiar el tema y el idioma localmente, conservará la elección válida al volver en el mismo navegador y, si no hay un valor local válido, usará Oscuro y español respectivamente. No leerá ni escribirá preferencias de cuenta.
-- **RF-002.** MIENTRAS el titular tenga una sesión válida, EL SISTEMA le permitirá consultar y cambiar en Cuenta sus preferencias sincronizables (DA-1) y distinguir qué elecciones se guardan en la cuenta y cuáles son locales. No exigirá una organización activa ni modificará membresías o permisos.
+- **RF-002.** MIENTRAS el titular tenga una sesión válida, EL SISTEMA le permitirá consultar y cambiar en Cuenta solo el tema (Oscuro, Claro o Sistema) y el idioma (español o inglés) como preferencias sincronizables, y distinguir qué elecciones se guardan en la cuenta y cuáles son locales. No exigirá una organización activa ni modificará membresías o permisos.
 - **RF-003.** CUANDO el titular confirme una elección válida de cuenta, EL SISTEMA guardará solo los ajustes modificados, acusará recibo del guardado y aplicará el resultado en las superficies que usen las preferencias de cuenta. Cambiar de organización no cambiará esos valores ni los copiará a otra persona.
-- **RF-004.** CUANDO se inicie o restaure una sesión, EL SISTEMA resolverá cada ajuste entre la preferencia guardada, la elección local y el valor por defecto conforme a DA-2, sin copiar elecciones procedentes de otra cuenta y sin bloquear el acceso si las preferencias no se pueden consultar.
-- **RF-005.** CUANDO se abra una vista pública, EL SISTEMA permitirá leerla sin cuenta y sin esperar una lectura de preferencias privadas. El uso de preferencias de cuenta en estas vistas seguirá DA-3; la elección de presentación nunca cambiará el contenido público disponible.
-- **RF-006.** CUANDO se guarde una preferencia de cuenta, EL SISTEMA hará que las demás sesiones del mismo titular recuperen el nuevo valor de cuenta en el momento definido en DA-4; su aplicación seguirá DA-2 y DA-3. Si se guardan ajustes distintos desde dos sesiones, ambos cambios se conservarán.
+- **RF-004.** CUANDO se inicie o restaure una sesión, EL SISTEMA dará prioridad por ajuste al valor guardado en la cuenta. Si no hay valor guardado, usará la elección local válida o, si falta, el valor por defecto. No copiará esos valores a la cuenta hasta que el titular los guarde explícitamente, no copiará elecciones de otra cuenta y no bloqueará el acceso si no puede consultar las preferencias.
+- **RF-005.** CUANDO se abra una vista pública, EL SISTEMA usará solo las preferencias locales y sus valores por defecto, incluso con una sesión válida. Los controles públicos solo cambiarán ajustes locales y la vista se podrá leer sin cuenta ni consulta de preferencias privadas. Las preferencias de cuenta se aplicarán fuera de las vistas públicas cuando se conozca la sesión; la elección de presentación no cambiará el contenido público.
+- **RF-006.** CUANDO se guarde una preferencia de cuenta, EL SISTEMA hará que las demás sesiones del mismo titular recuperen el nuevo valor al volver a iniciar sesión, recargar o reabrir la aplicación, según RF-004 y RF-005. Una pestaña que sigue abierta no se actualizará en directo. Si se guardan ajustes distintos desde dos sesiones, ambos cambios se conservarán.
 - **RF-007.** CUANDO termine, caduque o cambie la sesión, EL SISTEMA dejará de aplicar los valores de la cuenta anterior, sin convertirlos en preferencias locales. Una confirmación de guardado tardía de la sesión anterior no cambiará la presentación de la sesión nueva.
 - **RF-008.** SI un valor enviado no está admitido o falla el guardado de cuenta, ENTONCES EL SISTEMA mantendrá el último valor confirmado, informará al titular y permitirá reintentar un fallo de guardado; no mostrará el cambio como sincronizado. Si falla la lectura, la presentación seguirá disponible con la elección local válida o, en su defecto, los valores por defecto.
 - **RF-009.** CUANDO una persona elija el tema Sistema, EL SISTEMA seguirá la apariencia del dispositivo actual, también si esta cambia durante el uso. Si se guarda en la cuenta, se guardará la elección Sistema, no el color resuelto.
@@ -54,15 +58,15 @@ La 032 definió las preferencias de presentación como locales, no como atributo
 
 ## Datos personales y privacidad
 
-- Los valores guardados con una cuenta forman parte de los datos personales del titular; solo se guardan los valores de presentación acordados en DA-1.
+- Los valores guardados con una cuenta forman parte de los datos personales del titular; solo se guardan el tema y el idioma.
 - No se registran el esquema resuelto del dispositivo, identificadores de dispositivos ni el historial de cambios de presentación. La configuración local no se incluye en la exportación privada de cuenta.
-- No se añaden datos de cuenta a la portada, los torneos públicos ni otras proyecciones públicas. La personalización, si se acuerda para una visita pública con sesión, no cambia la información pública disponible.
+- No se añaden datos de cuenta a la portada, los torneos públicos ni otras proyecciones públicas. La presentación pública es local, también si hay sesión.
 
 ## Casos límite
 
-- Navegador nuevo, preferencia local inválida o cuenta que aún no tiene ninguna elección guardada: se aplica DA-2 por ajuste; los controles siguen disponibles.
+- Navegador nuevo, preferencia local inválida o cuenta que aún no tiene ninguna elección guardada: se aplica RF-004 por ajuste; los controles siguen disponibles.
 - La cuenta guarda Sistema y se usa en dos dispositivos con esquema distinto: cada dispositivo mantiene su propia apariencia resuelta.
-- Dos sesiones guardan el mismo ajuste: el valor vigente es el último que el sistema confirma como guardado para ese ajuste; su propagación sigue DA-4.
+- Dos sesiones guardan el mismo ajuste: el valor vigente es el último que el sistema confirma como guardado para ese ajuste; se recupera según RF-006.
 - Dos cuentas se alternan en un navegador: no se arrastran cambios de cuenta, incluso si queda un guardado en curso al cerrar sesión.
 - Un titular sin organización conserva la posibilidad de gestionar sus preferencias; cambiar entre organizaciones no restaura ni reinicia ninguna elección de cuenta.
 
@@ -74,26 +78,11 @@ La 032 definió las preferencias de presentación como locales, no como atributo
 
 ## Criterios de finalización
 
-- Un titular guarda los ajustes acordados y los recupera en un segundo navegador según DA-1, DA-2 y DA-4, también sin organización activa. Cambiar de organización no cambia sus elecciones.
+- Un titular guarda el tema y el idioma y los recupera en un segundo navegador, también sin organización activa. Se verifica que no cambian al cambiar de organización ni se actualizan en directo en otra pestaña, y que se recuperan al volver a iniciar sesión, recargar o reabrir la aplicación.
 - Se comprueban inicio de sesión con valores en conflicto, primera entrada sin valores guardados, cierre y cambio de cuenta, guardado concurrente y lectura o escritura fallidas.
-- Se comprueba la navegación pública sin sesión, con sesión conforme a DA-3, y con el servicio privado no disponible; el contenido público no cambia.
+- Se comprueba que la navegación pública usa siempre los ajustes locales, con o sin sesión y aunque el servicio privado no esté disponible. Sus controles no guardan valores en la cuenta y el contenido público no cambia.
 - Se verifica aislamiento entre cuentas, accesibilidad de los controles y exportación y borrado de las preferencias guardadas.
 
 ## Dudas abiertas
 
-- **DA-1 [NECESITA ACLARACIÓN] — Alcance: ¿qué preferencias se sincronizan?**
-  - **(a) Recomendada:** tema (Oscuro, Claro, Sistema) e idioma (ES, EN); ninguna otra preferencia.
-  - **(b):** solo tema; el idioma sigue siendo local.
-  - **(c):** solo idioma; el tema sigue siendo local.
-- **DA-2 [NECESITA ACLARACIÓN] — Al iniciar sesión, ¿qué valor gana si difieren el navegador y la cuenta?**
-  - **(a) Recomendada:** la cuenta gana por ajuste; si no tiene valor guardado, se usa la elección local o el valor por defecto sin copiarla hasta que el titular la guarde explícitamente.
-  - **(b):** la cuenta gana; si no tiene valor guardado, se usa el valor por defecto al estar autenticado, sin adoptar la elección local.
-  - **(c):** se usa la elección local explícita, si existe, en esa sesión sin sobrescribir la cuenta; si no hay elección local, se usa la cuenta y, por último, el valor por defecto.
-- **DA-3 [NECESITA ACLARACIÓN] — ¿Cómo se personaliza una vista pública?**
-  - **(a) Recomendada:** la presentación y los controles públicos son siempre locales, incluso con sesión; las preferencias de cuenta se aplican fuera de esas vistas cuando se conoce la sesión.
-  - **(b):** los visitantes usan ajustes locales; con sesión ya reconocida se aplican preferencias de cuenta después de mostrar la vista, pero los cambios de cuenta se hacen solo desde Cuenta. El selector público indica qué presentación se está usando y no guarda en la cuenta.
-  - **(c):** como (b), pero el titular puede guardar un cambio en la cuenta también desde el selector público, con una acción explícita distinta de cambiar solo ese navegador.
-- **DA-4 [NECESITA ACLARACIÓN] — ¿Cuándo se reflejan los cambios en otras sesiones del mismo titular?**
-  - **(a) Recomendada:** al volver a iniciar sesión, recargar o reabrir la aplicación; una pestaña que sigue abierta no se actualiza en directo.
-  - **(b):** como (a) y también cuando una pestaña abierta vuelve a primer plano.
-  - **(c):** también se reflejan en las pestañas activas conectadas dentro de los 5 segundos siguientes a la confirmación; para las sesiones sin conexión rige (a).
+Ninguna. Falta la aprobación explícita de la spec.
