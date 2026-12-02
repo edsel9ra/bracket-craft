@@ -134,8 +134,7 @@ async function submit() {
   }
 
   const landing = await loginLanding(requestedDestination.value);
-  if (landing) await navigateTo(landing);
-  else auth.error = t('auth.noActiveOrganization');
+  await navigateTo(landing);
 }
 </script>
 

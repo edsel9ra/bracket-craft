@@ -4,7 +4,7 @@ Manual operativo alineado con el comportamiento real del producto. Complementa `
 
 ## 1. Acceso y organización
 
-- Inicia sesión con email/contraseña, Google o Microsoft si está disponible (redirección). Si tu cuenta no tiene organización, se te ofrece crearla en `/organization` (nombre e identificador explícitos; «Ahora no» conserva la cuenta).
+- Inicia sesión con email/contraseña, Google o Microsoft si está disponible. Si tu cuenta no tiene una organización activa, se abre directamente el formulario de creación en `/organization`, salvo que ya tengas un destino prioritario, como una invitación. Elige el nombre y el identificador; «Ahora no» conserva la cuenta y la sesión.
 - ¿Olvidaste tu contraseña? Desde el login, «¿Olvidaste tu contraseña?» lleva a `/password/forgot`. Escribe tu correo: la respuesta es siempre la misma, tengas cuenta o no. Si tu cuenta tiene contraseña recibirás un enlace válido 30 minutos y de un solo uso (pedir otro anula el anterior); si no tiene, el correo de recuperación te recuerda el proveedor vinculado. Al fijar la contraseña nueva se cierran todas tus sesiones y vuelves al login.
 - Para cambiar la contraseña con sesión iniciada, abre el menú de cuenta → «Cambiar la contraseña» (`/account/password`): indica la actual y la nueva (8 a 128 caracteres, distinta de la actual). Se cierran tus demás sesiones y la actual sigue abierta. Tras recuperar o cambiar la contraseña recibirás un aviso por correo, sin enlaces.
 - El Workspace (`/workspace`) solo está disponible con sesión y una organización activa validada.
