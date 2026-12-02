@@ -122,7 +122,7 @@ async def start_setup(
     password = payload.first.password.get_secret_value() if isinstance(payload.first, PasswordProof) else None
     if password is not None:
         await _limit_totp(request, user_id)
-    return await service.start_setup(db, user_id, session_id, password)
+    return await service.start_setup(db, user_id, session_id, password, microsoft=payload.first.type == "microsoft")
 
 
 async def _limited_session(
@@ -150,7 +150,8 @@ async def replace_factor(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db),
 ) -> SetupMaterial:
     user_id, session_id = await _limited_session(request, credentials, db)
-    return await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "replacement")
+    return await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "replacement",
+                                       microsoft=payload.first.type == "microsoft")
 
 
 @router.post("/recovery-codes/regenerate")
@@ -159,7 +160,8 @@ async def regenerate_recovery_codes(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db),
 ) -> RecoveryCodes:
     user_id, session_id = await _limited_session(request, credentials, db)
-    codes = await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "regenerate")
+    codes = await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "regenerate",
+                                        microsoft=payload.first.type == "microsoft")
     return RecoveryCodes(recovery_codes=codes)
 
 
@@ -169,7 +171,8 @@ async def disable_factor(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer), db: AsyncSession = Depends(get_db),
 ) -> Response:
     user_id, session_id = await _limited_session(request, credentials, db)
-    await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "disable")
+    await service.manage_factor(db, user_id, session_id, _password(payload), payload.proof, "disable",
+                                microsoft=payload.first.type == "microsoft")
     response = Response(status_code=204)
     clear_auth_cookie(response)
     clear_challenge_cookie(response)

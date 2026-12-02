@@ -277,6 +277,8 @@ async def test_account_purge_removes_old_links_without_dropping_quota_or_touchin
     db_071, sessions, monkeypatch,
 ):
     await apply_migration(db_071, 72)
+    for version in (73, 74, 75):
+        await apply_migration(db_071, version)
     now = datetime.now(UTC)
     expired = now - timedelta(days=10)
     await db_071.execute(INSERT_LINK, LOCAL, digest("expired"), expired, expired + timedelta(hours=24))

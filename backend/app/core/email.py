@@ -114,6 +114,16 @@ async def send_email_verification_email(recipient: str, verification_url: str, e
     )
 
 
+async def send_microsoft_confirmation_email(recipient: str, confirmation_url: str, expires_at: datetime) -> None:
+    await _send_account_email(
+        recipient,
+        "Confirma tu correo de Bracket Craft para continuar con Microsoft",
+        "Abre el enlace en el navegador donde iniciaste la operación y confirma el correo en Bracket Craft.\n\n"
+        f"El enlace es de un solo uso y caduca a las {expires_at.isoformat()}:\n{confirmation_url}\n\n"
+        "Si no lo pediste, ignora este mensaje.",
+    )
+
+
 async def send_password_reset_email(recipient: str, reset_url: str, expires_at: datetime) -> None:
     await _send_account_email(
         recipient,
@@ -131,6 +141,17 @@ async def send_google_sign_in_reminder_email(recipient: str) -> None:
         "Tu cuenta de Bracket Craft entra con Google",
         "Alguien pidió recuperar la contraseña de tu cuenta de Bracket Craft.\n\n"
         "Tu cuenta no tiene contraseña: entra con el botón «Continuar con Google» "
+        "de la pantalla de acceso.\n\n"
+        "Si no lo pediste, ignora este mensaje.",
+    )
+
+
+async def send_microsoft_sign_in_reminder_email(recipient: str) -> None:
+    await _send_account_email(
+        recipient,
+        "Tu cuenta de Bracket Craft entra con Microsoft",
+        "Alguien pidió recuperar la contraseña de tu cuenta de Bracket Craft.\n\n"
+        "Tu cuenta no tiene contraseña: entra con el botón «Continuar con Microsoft» "
         "de la pantalla de acceso.\n\n"
         "Si no lo pediste, ignora este mensaje.",
     )

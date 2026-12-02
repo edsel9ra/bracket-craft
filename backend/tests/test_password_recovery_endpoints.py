@@ -145,9 +145,30 @@ async def stored_hash(db, user_id: UUID) -> str:
 # --- forgot -----------------------------------------------------------------
 
 
-async def test_forgot_answers_the_same_for_every_kind_of_email(client, db_session, sent, caplog, inactive_email):
+@pytest.fixture
+async def google_email(database_admin_url):
+    email = f"pw-google-{uuid4().hex[:10]}@example.com"
+    admin = await connect(database_admin_url)
+    try:
+        async with admin.transaction():
+            user = await admin.fetchval(
+                "INSERT INTO users (email, full_name) VALUES ($1, 'Google User') RETURNING id", email,
+            )
+            await admin.execute(
+                "INSERT INTO auth_identities (user_id, provider, provider_subject) VALUES ($1, 'google', $2)",
+                user, uuid4().hex,
+            )
+        yield email
+    finally:
+        await admin.execute("DELETE FROM users WHERE email = $1", email)
+        await admin.close()
+
+
+async def test_forgot_answers_the_same_for_every_kind_of_email(
+    google_email, client, db_session, sent, caplog, inactive_email,
+):
     _, local = await create_user(db_session)
-    _, google = await create_user(db_session, password_hash=None)
+    google = google_email
     inactive = inactive_email
     missing = f"missing-{uuid4().hex[:8]}@example.com"
 

@@ -18,7 +18,13 @@ class GoogleReauthProof(BaseModel):
     type: Literal["google"]
 
 
-FirstFactorProof = Annotated[PasswordProof | GoogleReauthProof, Field(discriminator="type")]
+class MicrosoftReauthProof(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["microsoft"]
+
+
+FirstFactorProof = Annotated[PasswordProof | GoogleReauthProof | MicrosoftReauthProof, Field(discriminator="type")]
 
 
 class SetupRequest(BaseModel):

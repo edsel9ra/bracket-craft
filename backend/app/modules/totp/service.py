@@ -78,13 +78,19 @@ async def _verified_password_hash(db: AsyncSession, user_id: UUID, password: str
     return password_hash
 
 
-async def start_setup(db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None) -> SetupMaterial:
+async def start_setup(
+    db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None, *, microsoft: bool = False,
+) -> SetupMaterial:
     key = _encryption_key()
     password_hash = await _verified_password_hash(db, user_id, password)
     secret = pyotp.random_base32()
+    statement = (
+        text("SELECT public.start_account_totp_setup(:session_id, NULL, :secret, :key, :ttl, TRUE)")
+        if microsoft else text("SELECT public.start_account_totp_setup(:session_id, :password_hash, :secret, :key, :ttl)")
+    )
     async with _account_transaction(db, user_id):
         email = (await db.execute(
-            text("SELECT public.start_account_totp_setup(:session_id, :password_hash, :secret, :key, :ttl)"),
+            statement,
             {"session_id": session_id, "password_hash": password_hash, "secret": secret, "key": key,
              "ttl": policy.SETUP_TTL_SECONDS},
         )).scalar_one()
@@ -248,12 +254,17 @@ async def start_lost_replacement(db: AsyncSession, user_id: UUID, digest: str, c
 
 async def manage_factor(
     db: AsyncSession, user_id: UUID, session_id: UUID, password: str | None, proof: SecondFactorProof,
-    action: Literal["replacement", "regenerate", "disable"],
+    action: Literal["replacement", "regenerate", "disable"], *, microsoft: bool = False,
 ) -> SetupMaterial | list[str] | None:
     password_hash = await _verified_password_hash(db, user_id, password)
     secret = pyotp.random_base32() if action == "replacement" else None
     key = _encryption_key() if secret is not None or not isinstance(proof, RecoveryProof) else None
     codes = policy.generate_recovery_codes() if action == "regenerate" else None
+    statement = (
+        text("SELECT * FROM public.manage_account_totp(:session_id, NULL, :step, :code, :action, :secret, :key, :ttl, :digests, TRUE)")
+        if microsoft else
+        text("SELECT * FROM public.manage_account_totp(:session_id, :hash, :step, :code, :action, :secret, :key, :ttl, :digests)")
+    )
     async with _account_transaction(db, user_id):
         factor = (await db.execute(
             text("SELECT * FROM public.lock_account_totp_factor(:session_id, :key)"),
@@ -263,7 +274,7 @@ async def manage_factor(
             raise TotpInvalid()
         step, code_digest = _proof_params(proof, factor)
         result = (await db.execute(
-            text("SELECT * FROM public.manage_account_totp(:session_id, :hash, :step, :code, :action, :secret, :key, :ttl, :digests)"),
+            statement,
             {"session_id": session_id, "hash": password_hash, "step": step, "code": code_digest,
              "action": action, "secret": secret, "key": key, "ttl": policy.SETUP_TTL_SECONDS,
              "digests": [policy.recovery_code_digest(c) for c in codes] if codes is not None else None},

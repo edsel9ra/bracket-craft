@@ -245,6 +245,7 @@ async def erase_account(
     return response
 
 
+@router.post("/account/microsoft/password", status_code=204)
 @router.post("/account/google/password", status_code=204)
 async def set_google_password(
     payload: SetGooglePassword, request: Request, user: UUID = Depends(get_current_user_id),
@@ -252,15 +253,21 @@ async def set_google_password(
 ) -> Response:
     await _limit_proof(request, user)
     password_hash = await asyncio.to_thread(hash_password, payload.new_password.get_secret_value())
+    statement = (
+        text("SELECT public.privacy_set_microsoft_password(:session, :hash, :step)")
+        if request.url.path.endswith("/microsoft/password")
+        else text("SELECT public.privacy_set_google_password(:session, :hash, :step)")
+    )
     async with db.begin():
         await set_rls_context(db, None, user)
         step = await _totp_step(db, session, payload.totp_code)
-        if not await db.scalar(text("SELECT public.privacy_set_google_password(:session, :hash, :step)"),
+        if not await db.scalar(statement,
                                {"session": session, "hash": password_hash, "step": step}):
             raise totp_service.TotpInvalid()
     return Response(status_code=204, headers=PRIVATE)
 
 
+@router.post("/account/microsoft/unlink", status_code=204)
 @router.post("/account/google/unlink", status_code=204)
 async def unlink_google(
     payload: UnlinkGoogle, request: Request, user: UUID = Depends(get_current_user_id),
@@ -268,10 +275,15 @@ async def unlink_google(
 ) -> Response:
     await _limit_proof(request, user)
     password_hash = await totp_service._verified_password_hash(db, user, payload.password.get_secret_value())
+    statement = (
+        text("SELECT public.privacy_unlink_microsoft(:session, :hash, :step)")
+        if request.url.path.endswith("/microsoft/unlink")
+        else text("SELECT public.privacy_unlink_google(:session, :hash, :step)")
+    )
     async with db.begin():
         await set_rls_context(db, None, user)
         step = await _totp_step(db, session, payload.totp_code)
-        if not await db.scalar(text("SELECT public.privacy_unlink_google(:session, :hash, :step)"),
+        if not await db.scalar(statement,
                                {"session": session, "hash": password_hash, "step": step}):
             raise totp_service.TotpInvalid()
     response = Response(status_code=204, headers=PRIVATE)

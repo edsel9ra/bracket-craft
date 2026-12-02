@@ -48,6 +48,7 @@ from app.modules.email_verification.router import router as email_verification_r
 from app.modules.identity.errors import GoogleAuthError, google_error_body
 from app.modules.identity.password_router import router as password_router
 from app.modules.identity.router import router as identity_router
+from app.modules.identity.microsoft_router import router as microsoft_router
 from app.modules.personal_data.router import router as personal_data_router
 from app.modules.totp.router import router as totp_router
 from app.modules.totp.service import TotpInvalid
@@ -1093,6 +1094,7 @@ async def readiness() -> dict[str, object]:
 
 
 api.include_router(identity_router, prefix="/api/v1")
+api.include_router(microsoft_router, prefix="/api/v1")
 api.include_router(password_router, prefix="/api/v1")
 api.include_router(email_verification_router, prefix="/api/v1")
 api.include_router(totp_router, prefix="/api/v1")

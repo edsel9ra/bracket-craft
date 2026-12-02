@@ -4,12 +4,19 @@ Manual operativo alineado con el comportamiento real del producto. Complementa `
 
 ## 1. Acceso y organización
 
-- Inicia sesión con email/contraseña o con Google (redirección). Si tu cuenta no tiene organización, se te ofrece crearla en `/organization` (nombre e identificador explícitos; «Ahora no» conserva la cuenta).
-- ¿Olvidaste tu contraseña? Desde el login, «¿Olvidaste tu contraseña?» lleva a `/password/forgot`. Escribe tu correo: la respuesta es siempre la misma, tengas cuenta o no. Si tu cuenta tiene contraseña recibirás un enlace válido 30 minutos y de un solo uso (pedir otro anula el anterior); si entras solo con Google, recibirás un recordatorio para seguir entrando con Google. Al fijar la contraseña nueva se cierran todas tus sesiones y vuelves al login.
+- Inicia sesión con email/contraseña, Google o Microsoft si está disponible (redirección). Si tu cuenta no tiene organización, se te ofrece crearla en `/organization` (nombre e identificador explícitos; «Ahora no» conserva la cuenta).
+- ¿Olvidaste tu contraseña? Desde el login, «¿Olvidaste tu contraseña?» lleva a `/password/forgot`. Escribe tu correo: la respuesta es siempre la misma, tengas cuenta o no. Si tu cuenta tiene contraseña recibirás un enlace válido 30 minutos y de un solo uso (pedir otro anula el anterior); si no tiene, el correo de recuperación te recuerda el proveedor vinculado. Al fijar la contraseña nueva se cierran todas tus sesiones y vuelves al login.
 - Para cambiar la contraseña con sesión iniciada, abre el menú de cuenta → «Cambiar la contraseña» (`/account/password`): indica la actual y la nueva (8 a 128 caracteres, distinta de la actual). Se cierran tus demás sesiones y la actual sigue abierta. Tras recuperar o cambiar la contraseña recibirás un aviso por correo, sin enlaces.
 - El Workspace (`/workspace`) solo está disponible con sesión y una organización activa validada.
 - La administración global vive en `/admin` y es independiente; no edita resultados ni versiones publicadas.
 - La portada y el detalle de torneo son públicos: `/` y `/tournaments/{id}`. No requieren sesión.
+
+### Acceso y vinculación con Microsoft (F22)
+
+- Si aparece «Continuar con Microsoft», puedes usar una cuenta laboral, educativa o personal. Al registrarte, solicita el correo de Bracket Craft y abre el enlace en el mismo navegador. Pulsa **Confirmar y crear cuenta**: abrirlo no basta. En accesos posteriores se usa la misma cuenta; si tienes TOTP, introduce el segundo factor.
+- Para una cuenta existente, entra primero de la forma habitual. Abre **Privacidad → Cuenta de Microsoft**, inicia la vinculación y pide el enlace al correo registrado. En el mismo navegador y con la misma sesión, pulsa **Confirmar y vincular a mi cuenta**. Usar el mismo correo en ambos servicios no vincula cuentas automáticamente.
+- Si solo usas Microsoft, abre **Privacidad → Crear una contraseña con Microsoft**, verifica Microsoft y establece la contraseña alternativa. Para desvincular, elige **Desvincular Microsoft** y acredita tu contraseña y TOTP si está activo. Se cierran las sesiones y puedes volver a entrar con la contraseña.
+- Si las altas y vinculaciones se suspenden, las cuentas ya vinculadas pueden seguir entrando. Consulta el [runbook de F22](despliegue-identidad-microsoft.md) para el orden operativo **075 → 076 → 077 → worker → API → frontend**.
 
 ### Crear y cambiar de organización (F21)
 

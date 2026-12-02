@@ -3,10 +3,12 @@ import Button from '~/components/ui/Button.vue';
 import Surface from '~/components/ui/Surface.vue';
 import FormField from '~/components/ui/FormField.vue';
 import { googleErrorKey } from '~/utils/googleAuth';
+import { microsoftErrorKey } from '~/utils/microsoftAuth';
 import { currentPasswordError, newPasswordError } from '~/utils/passwordRecovery';
 import { totpDestination } from '~/utils/totp';
 
 const auth = useAuthStore();
+const microsoft = useMicrosoft();
 const route = useRoute();
 const loginLanding = useLoginLanding();
 const { t } = useI18n();
@@ -32,12 +34,16 @@ const { data: googleEnabled } = await useAsyncData(
   { default: () => false },
 );
 const googlePending = ref(false);
+const { data: microsoftEnabled } = await useAsyncData('auth-microsoft-status', microsoft.status, { default: () => false });
+const microsoftPending = ref(false);
+const microsoftError = ref<string | null>(null);
 const googleError = ref<string | null>(null);
 const googleStatusId = 'google-status';
 
 const queryError = computed(() => {
   const raw = route.query.error;
-  return typeof raw === 'string' && raw ? t(googleErrorKey(raw)) : null;
+  return typeof raw === 'string' && raw
+    ? t(raw.startsWith('MICROSOFT_') ? microsoftErrorKey(raw) : googleErrorKey(raw)) : null;
 });
 
 /**
@@ -90,6 +96,18 @@ async function startGoogle() {
   }
 }
 
+async function startMicrosoft() {
+  if (microsoftPending.value || googlePending.value) return;
+  microsoftPending.value = true;
+  microsoftError.value = null;
+  try {
+    window.location.assign(await microsoft.start('login', requestedDestination.value));
+  } catch (cause) {
+    microsoftError.value = microsoftErrorKey(cause);
+    microsoftPending.value = false;
+  }
+}
+
 async function submit() {
   formTouched.value = true;
   if (emailError.value || passwordError.value) return;
@@ -137,7 +155,7 @@ async function submit() {
         <button
           class="button-secondary auth-secondary-action google-button"
           type="button"
-          :disabled="googlePending"
+          :disabled="googlePending || microsoftPending"
           :aria-busy="googlePending ? 'true' : 'false'"
           @click="startGoogle"
         >
@@ -147,6 +165,10 @@ async function submit() {
           {{ googlePending ? t('google.waiting') : '' }}
         </p>
       </div>
+      <Button v-if="microsoftEnabled" variant="secondary" :busy="microsoftPending" :disabled="googlePending" @click="startMicrosoft">
+        {{ t('microsoft.continue') }}
+      </Button>
+      <p v-if="microsoftError" class="form-error" role="alert">{{ t(microsoftError) }}</p>
 
       <form class="auth-form" :aria-busy="auth.loading" novalidate @submit.prevent="submit">
         <FormField :label="t('auth.email')" :error="emailError || auth.error" for-id="auth-email">
