@@ -115,6 +115,8 @@ def _error(settings: Settings, code: str, attempt: Attempt | None = None) -> Red
     path = {
         "link": "/account/microsoft", "privacy_reauth": "/account/privacy", "totp_reauth": "/account/totp",
     }.get(attempt.flow if attempt else "", "/login")
+    if code == "MICROSOFT_CANCELLED" and attempt and attempt.flow == "login" and attempt.destination:
+        return _redirect(settings, path, error=code, redirect=attempt.destination)
     return _redirect(settings, path, error=code)
 
 

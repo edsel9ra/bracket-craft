@@ -174,3 +174,31 @@ async def test_unlinked_and_cancelled_returns_do_not_create_account(oauth):
     assert "MICROSOFT_CANCELLED" in cancelled.headers["Location"]
     assert "MICROSOFT_STATE_INVALID" in (await callback(client, state)).headers["Location"]
     assert await db.fetchval("SELECT count(*) FROM users") == count
+
+
+async def test_cancelled_microsoft_login_preserves_the_invitation_for_retry(oauth):
+    client, _, _ = oauth
+    invitation = "/invitations/example-token"
+    state = await start(client, redirect=invitation)
+    cancel = {"error": "access_denied"}
+    mismatched = await client.get(f"{MS}/callback", params={**cancel, "state": "wrong-state"})
+    assert parse_qs(urlsplit(mismatched.headers["Location"]).query) == {"error": ["MICROSOFT_STATE_INVALID"]}
+
+    state = await start(client, redirect=invitation)
+    cancelled = await client.get(f"{MS}/callback", params={**cancel, "state": state})
+    location = urlsplit(cancelled.headers["Location"])
+    assert location.path == "/login"
+    assert get_settings().auth_cookie_name not in cancelled.cookies
+    assert cancelled.headers["Referrer-Policy"] == "no-referrer"
+    query = parse_qs(location.query)
+    assert query == {"error": ["MICROSOFT_CANCELLED"], "redirect": [invitation]}
+
+    replay = await client.get(f"{MS}/callback", params={**cancel, "state": state})
+    assert parse_qs(urlsplit(replay.headers["Location"]).query) == {"error": ["MICROSOFT_STATE_INVALID"]}
+
+    state = await start(client, redirect="//external.invalid")
+    unsafe = await client.get(f"{MS}/callback", params={**cancel, "state": state})
+    assert parse_qs(urlsplit(unsafe.headers["Location"]).query) == {"error": ["MICROSOFT_CANCELLED"]}
+
+    retried = await callback(client, await start(client, redirect=query["redirect"][0]))
+    assert parse_qs(urlsplit(retried.headers["Location"]).query) == {"next": [invitation]}
