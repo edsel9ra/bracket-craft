@@ -339,6 +339,14 @@ onMounted(() => {
 .workspace-mobile-controls { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
 .workspace-mobile-preferences { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .workspace-mobile-preferences :deep(.language-switcher-inline label) { display: inline; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline):has(> [role='alert'])) {
+  display: grid;
+  grid-template-columns: auto auto;
+}
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > [role='alert']),
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > button) { grid-column: 1 / -1; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > [role='alert']) { contain: inline-size; overflow-wrap: anywhere; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > button) { justify-self: start; }
 .workspace-mobile-organization { display: grid; gap: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-mobile-organization span { letter-spacing: 0.08em; text-transform: uppercase; }
 .workspace-mobile-organization strong { color: var(--color-ink); font-size: var(--text-md); }

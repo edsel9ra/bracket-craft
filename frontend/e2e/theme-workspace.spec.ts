@@ -57,3 +57,71 @@ for (const width of [1440, 390, 800]) test(`Workspace ${width}: selector, cookie
     }
   }
 });
+
+for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account preference retry stays in view`, async ({ page, context }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await installThemeFixtures(page);
+  const user = (await context.cookies()).find(cookie => cookie.name === 'bc_user_id')?.value;
+  expect(user).toBeTruthy();
+  let accountTheme: 'light' | 'dark' = 'light';
+  let locale = 'en';
+  let failTheme = true;
+  await page.route('**/api/v1/account/preferences', async route => {
+    const request = route.request();
+    const headers = {
+      'Access-Control-Allow-Origin': request.headers()['origin'] ?? '*',
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET, PATCH',
+      'Access-Control-Allow-Headers': request.headers()['access-control-request-headers'] ?? '',
+    };
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    if (request.method() === 'PATCH') {
+      const patch = request.postDataJSON();
+      expect(patch.expected_user_id).toBe(user);
+      if (patch.theme) {
+        if (failTheme) return route.fulfill({ status: 503, headers });
+        accountTheme = patch.theme;
+      }
+      if (patch.locale) locale = patch.locale;
+    }
+    return route.fulfill({
+      json: { user_id: user, theme: accountTheme, locale, session_remaining_ms: 60_000 },
+      headers,
+    });
+  });
+
+  await openThemeWorkspace(page);
+  await waitThemeHydration(page);
+  if (width === 390) await page.locator('.workspace-menu-toggle').click();
+  const controls = page.locator(width === 390 ? '#workspace-mobile-menu' : '.workspace-desktop-controls');
+  const themeSelect = controls.locator('.theme-switcher select');
+  const languageSelect = controls.locator('.language-switcher select');
+  for (const theme of ['light', 'dark'] as const) {
+    const next = theme === 'light' ? 'dark' : 'light';
+    await assertTheme(page, theme, theme);
+    failTheme = true;
+    await themeSelect.selectOption(next);
+    const alert = controls.getByRole('alert');
+    const retry = controls.getByRole('button', { name: /^(Retry|Reintentar)$/ });
+    for (const language of ['en', 'es']) {
+      await languageSelect.selectOption(language);
+      await expect(page.locator('html')).toHaveAttribute('lang', language);
+      await expect(alert).toContainText(language === 'en' ? 'Could not save' : 'No se pudo guardar');
+      await expect(retry).toHaveText(language === 'en' ? 'Retry' : 'Reintentar');
+      await expect(retry).toBeVisible();
+      const box = await retry.boundingBox();
+      expect(box).not.toBeNull();
+      expect.soft(box!.x, `${width} ${theme} ${language}: retry left`).toBeGreaterThanOrEqual(0);
+      expect.soft(box!.x + box!.width, `${width} ${theme} ${language}: retry right`).toBeLessThanOrEqual(width);
+      const { scrollWidth, viewport } = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        viewport: innerWidth,
+      }));
+      expect.soft(scrollWidth, `${width} ${theme} ${language}: document width`).toBeLessThanOrEqual(viewport);
+    }
+    failTheme = false;
+    await retry.click();
+    await expect(alert).toHaveCount(0);
+    await assertTheme(page, next, next);
+  }
+});
