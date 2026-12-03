@@ -1,8 +1,8 @@
 # Spec 034 — Apelaciones y resoluciones de sanciones
 
-Estado: aprobada — implementación técnica A–D completada; cierre formal pendiente de validación y aceptación humana.
+Estado: implementada y aceptada el 2026-12-03 («Las doy por aceptadas»).
 
-Aprobada expresamente por el usuario el 2026-11-12, al igual que su plan C1–C5 y tareas. Implementación A–C fusionada y D preparada para entrega sin abrir PR. Evidencia por RF y límites en [verificacion.md](verificacion.md); la aceptación de implementación no se presume de la autorización para desarrollar.
+Aprobada expresamente por el usuario el 2026-11-12, al igual que su plan C1–C5 y tareas. Implementación A–D integrada en main (#69–#73). Evidencia por RF, CI remoto y límites en [verificacion.md](verificacion.md).
 
 Fecha: 2026-11-12. Desarrolla F9 y la §3.6 de la constitución 2.0.0. Complementa la spec 033; no la sustituye ni amplía la excepción de inmutabilidad de las actas. Conserva la matriz pública de la spec 020.
 
@@ -246,4 +246,4 @@ DA-1–DA-18 están cerradas e incorporadas a la spec aprobada, incluida la revi
 
 ### Pendientes
 
-Ninguna duda funcional abierta. Implementación técnica y gates locales terminados; quedan la revisión de CI remota y la aceptación humana de la entrega para declarar el cierre formal según T55 y la skill SDD. No se acredita un despliegue productivo.
+Ninguna duda funcional abierta. T55 cerrada con el CI remoto del #73 y la aceptación del usuario. No se acredita un despliegue productivo.
