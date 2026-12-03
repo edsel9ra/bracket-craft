@@ -37,6 +37,7 @@ export function createPreferencesSession(transport: Transport, saved: Ref<Accoun
   let generation = -1;
   let publicView = true;
   let invalid = false;
+  let attempted = false;
   let revision = 0;
   let cancelExpiry: (() => void) | undefined;
   let expiresAt = 0;
@@ -92,7 +93,10 @@ export function createPreferencesSession(transport: Transport, saved: Ref<Accoun
       if (failureStatus(cause) === 401) invalidate();
       else readError.value = true;
     } finally {
-      if (requestRevision === revision) loading.value = false;
+      if (requestRevision === revision) {
+        loading.value = false;
+        attempted = true;
+      }
     }
   }
 
@@ -102,13 +106,14 @@ export function createPreferencesSession(transport: Transport, saved: Ref<Accoun
       generation = nextGeneration;
       clear();
       invalid = false;
+      attempted = false;
       readError.value = false;
       saveError.value = null;
     }
-    if (publicView !== nextPublic && nextPublic) abortPending();
+    if (nextPublic && loading.value) abortPending();
     publicView = nextPublic;
     if (!publicView && owner.value && transport.now() >= expiresAt) invalidate();
-    void Promise.resolve().then(load);
+    void Promise.resolve().then(() => { if (!attempted) return load(); });
   }
 
   async function save(patch: PreferencePatch, expected = owner.value) {

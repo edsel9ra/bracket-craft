@@ -119,6 +119,10 @@ test('mismatched, failed and late responses never become account presentation', 
   await tick();
   assert.equal(session.readError.value, true);
   assert.equal(session.saved.value, null);
+  session.setContext('a', 0, true);
+  session.setContext('a', 0, false);
+  await tick();
+  assert.equal(calls.length, 1);
   const retry = session.load();
   calls[1]!.result.resolve(data('b'));
   await retry;

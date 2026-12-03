@@ -6,7 +6,7 @@ export type AccountPreferences = { theme: ThemePreference | null; locale: Prefer
 type PreferenceValues = { theme?: unknown; locale?: unknown };
 
 export function isPublicPreferencesRoute(path: string): boolean {
-  return path === '/' || /^\/(?:tournaments|players)(?:\/|$)/.test(path);
+  return path === '/' || /^\/(?:tournaments|players)(?:\/|$)/i.test(path);
 }
 
 export function resolvePreferences(local: PreferenceValues, account: PreferenceValues | null, publicView = false) {

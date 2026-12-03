@@ -16,7 +16,7 @@ test('invalid or absent values fall back independently and system is not resolve
 });
 
 test('public presentation ignores confirmed account values from its first render', () => {
-  for (const path of ['/', '/tournaments/cup', '/players/player']) {
+  for (const path of ['/', '/tournaments/cup', '/Tournaments/cup', '/players/player']) {
     assert.equal(isPublicPreferencesRoute(path), true);
     assert.deepEqual(
       resolvePreferences({ theme: 'light', locale: 'es' }, { theme: 'dark', locale: 'en' }, isPublicPreferencesRoute(path)),
