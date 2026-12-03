@@ -52,7 +52,7 @@ Abre **Cuenta → Verificación del correo**. Si tienes sesión pero no organiza
 
 Consulta los límites de exportación y conservación en la [guía operativa de F19](despliegue-datos-personales.md).
 
-### Apariencia e idioma
+### Apariencia e idioma: preferencias sincronizadas (F23)
 
 El selector **Tema** está junto a **Idioma**: en el grupo flotante de las vistas públicas y en la cabecera del Workspace o su menú móvil. El flotante público puede apilarse hacia arriba para no tapar contenido.
 
@@ -60,9 +60,14 @@ El selector **Tema** está junto a **Idioma**: en el grupo flotante de las vista
 - **Claro** mantiene siempre la paleta clara.
 - **Sistema** sigue la apariencia clara u oscura de tu dispositivo, también cuando cambia mientras usas la aplicación.
 
-En inglés las opciones son **Dark**, **Light** y **System**. Puedes usar el selector con el teclado. El cambio no recarga la página ni descarta tus formularios. La elección se guarda durante un año en una cookie opcional y se aplica ya al recargar; idioma y tema son preferencias independientes. Si el navegador bloquea esa cookie, el cambio funciona en la sesión actual, pero no se garantiza al recargar. El campo sigue verde en ambos temas y las fotos y escudos conservan su imagen original.
+En inglés las opciones son **Dark**, **Light** y **System**. Puedes usar el selector con el teclado. El cambio no recarga la página ni descarta tus formularios. El campo sigue verde en ambos temas y las fotos y escudos conservan su imagen original.
 
-La preferencia también se aplica a la administración y al alta de organización, sin cambiar tus permisos. No se sincroniza entre dispositivos ni con tu cuenta; una preferencia guardada desconocida se trata como Oscuro, sin repararla automáticamente. Para seguir de nuevo la apariencia del dispositivo, elige **Sistema**.
+- **Solo este navegador.** Las vistas públicas siempre usan tus ajustes locales, incluso si has iniciado sesión. El tema local se guarda en una cookie opcional de un año; si el navegador bloquea la cookie, no se garantiza al recargar. Sin una elección local válida, se usa Oscuro y español.
+- **Cuenta → Preferencias.** Puedes abrirla desde la cabecera o el menú móvil de Workspace o desde la pantalla de alta de organización, sin ser miembro. Elige los ajustes que quieras cambiar y pulsa **Guardar**. Los selectores que indican **Cuenta** guardan solo el ajuste que elijas. La cuenta no copia los ajustes locales: si has guardado solo el idioma, el tema sigue dependiendo del navegador. **Sistema** sigue el dispositivo en cada caso.
+- **En otra sesión.** Fuera de las vistas públicas se muestran primero los ajustes locales; después se aplican los valores de cuenta al iniciar o restaurar sesión, recargar o reabrir. No se sincronizan en directo. Al salir vuelven a aplicarse únicamente los valores locales.
+- **Si hay un error.** Cuando no se pueden cargar las preferencias de cuenta se conservan las locales. Si un guardado falla, lo que ves sigue siendo el último valor confirmado; vuelve a pulsar **Guardar** o **Reintentar**. Si la cuenta cambió, recarga antes de guardar.
+
+La exportación privada contiene los ajustes guardados en tu cuenta, no las cookies locales. El borrado de la cuenta elimina esas preferencias sin cambiar tus ajustes locales ni el historial deportivo.
 
 ## 2. Crear un torneo
 

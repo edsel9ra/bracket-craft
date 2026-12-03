@@ -1,4 +1,5 @@
 import { STAGE_FORMATS } from '~/constants/stageFormats';
+import { resolvePreferences } from '~/utils/accountPreferences';
 import {
   formatDate as formatDateValue,
   formatDateTime as formatDateTimeValue,
@@ -511,6 +512,22 @@ const messages: Record<Locale, Record<string, string>> = {
     'match.rosterSection': 'Planilla',
     'match.closingSection': 'Cierre',
     'language.label': 'Idioma',
+    'preferences.title': 'Preferencias',
+    'preferences.intro': 'Guarda el tema y el idioma de tu cuenta. Las vistas públicas siempre usan los ajustes de este navegador.',
+    'preferences.browser': 'Solo este navegador',
+    'preferences.account': 'Preferencia de cuenta',
+    'preferences.scoped': '{field} · Cuenta',
+    'preferences.save': 'Guardar',
+    'preferences.saving': 'Guardando…',
+    'preferences.saved': 'Preferencias guardadas.',
+    'preferences.failed': 'No se pudo guardar. Conservamos la última elección confirmada. Puedes reintentar.',
+    'preferences.context': 'La cuenta cambió. Recarga la página antes de volver a guardar.',
+    'preferences.session': 'No hay una sesión de cuenta confirmada. Recarga la página o vuelve a iniciar sesión.',
+    'preferences.loading': 'Cargando preferencias de cuenta…',
+    'preferences.loadFailed': 'No se pudieron cargar las preferencias de cuenta. Se muestran los ajustes de este navegador.',
+    'preferences.keep': 'Sin cambios',
+    'preferences.notSaved': 'sin guardar',
+    'preferences.fieldState': 'En la cuenta: {saved}. En uso: {effective}.',
     'theme.label': 'Tema',
     'theme.dark': 'Oscuro',
     'theme.light': 'Claro',
@@ -2584,6 +2601,22 @@ const messages: Record<Locale, Record<string, string>> = {
     'match.rosterSection': 'Lineup',
     'match.closingSection': 'Closing',
     'language.label': 'Language',
+    'preferences.title': 'Preferences',
+    'preferences.intro': 'Save your account theme and language. Public views always use this browser’s settings.',
+    'preferences.browser': 'This browser only',
+    'preferences.account': 'Account preference',
+    'preferences.scoped': '{field} · Account',
+    'preferences.save': 'Save',
+    'preferences.saving': 'Saving…',
+    'preferences.saved': 'Preferences saved.',
+    'preferences.failed': 'Could not save. Your last confirmed choice is unchanged. You can retry.',
+    'preferences.context': 'The account changed. Reload the page before saving again.',
+    'preferences.session': 'No account session is confirmed. Reload the page or sign in again.',
+    'preferences.loading': 'Loading account preferences…',
+    'preferences.loadFailed': 'Could not load account preferences. This browser’s settings are shown.',
+    'preferences.keep': 'No change',
+    'preferences.notSaved': 'not saved',
+    'preferences.fieldState': 'In the account: {saved}. In use: {effective}.',
     'theme.label': 'Theme',
     'theme.dark': 'Dark',
     'theme.light': 'Light',
@@ -4161,13 +4194,15 @@ const messages: Record<Locale, Record<string, string>> = {
 };
 
 export function useI18n() {
-  const locale = useCookie<Locale>('bc_locale', {
+  const { effectiveAccount } = usePreferencePresentation();
+  const localLocale = useCookie<Locale>('bc_locale', {
     default: () => 'es',
     sameSite: 'lax',
     secure: !import.meta.dev,
     maxAge: 60 * 60 * 24 * 365,
   });
-  if (locale.value !== 'es' && locale.value !== 'en') locale.value = normalizeLocale(locale.value);
+  if (localLocale.value !== 'es' && localLocale.value !== 'en') localLocale.value = normalizeLocale(localLocale.value);
+  const locale = computed(() => resolvePreferences({ locale: localLocale.value }, effectiveAccount.value).locale);
 
   function currentLocale(): Locale {
     return normalizeLocale(locale.value);
@@ -4179,7 +4214,7 @@ export function useI18n() {
   }
 
   function setLocale(nextLocale: Locale) {
-    locale.value = normalizeLocale(nextLocale);
+    localLocale.value = normalizeLocale(nextLocale);
   }
 
   function statusLabel(status: string | null | undefined): string {
@@ -4230,6 +4265,7 @@ export function useI18n() {
 
   return {
     locale,
+    localLocale: computed(() => localLocale.value),
     dateLocale,
     t,
     setLocale,

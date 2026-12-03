@@ -18,10 +18,11 @@ function harness(locale: 'es' | 'en' = 'es') {
   const javascript = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const exports: { default?: vue.Component & { setup: (...args: unknown[]) => (...args: unknown[]) => vue.VNode } } = {};
   runInNewContext(javascript, {
-    exports,
+    exports, computed: vue.computed,
     require: () => vue,
     useId: () => vue.getCurrentInstance() ? vue.useId() : 'event-test',
-    useTheme: () => ({ preference: state, setTheme(value: unknown) { choices.push(value); state.value = String(value); } }),
+    useTheme: () => ({ preference: state, localTheme: state, setTheme(value: unknown) { choices.push(value); state.value = String(value); } }),
+    usePreferenceSelector: () => ({ account: vue.ref(false), pending: vue.ref(false), error: vue.ref(null) }),
     useI18n: () => ({ t(key: string) {
       const matches = [...catalog.matchAll(new RegExp(`'${key.replaceAll('.', '\\.') }': '([^']*)'`, 'g'))];
       assert.equal(matches.length, 2, key);
@@ -68,7 +69,7 @@ test('public group preserves the floating language control; workspace groups pre
   const shell = read('components/WorkspaceShell.vue');
   assert.match(root, /<PublicPreferences/);
   assert.match(publicGroup, /<ThemeSwitcher/);
-  assert.match(publicGroup, /<LanguageSwitcher\s*\/>/);
+  assert.match(publicGroup, /<LanguageSwitcher :local-only="props.localOnly"\s*\/>/);
   assert.match(publicGroup, /position: fixed/);
   assert.match(shell, /class="workspace-mobile-preferences"/);
   assert.equal((shell.match(/<ThemeSwitcher/g) ?? []).length, 2);

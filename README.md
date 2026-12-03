@@ -794,6 +794,14 @@ En **Workspace → Cuenta → Crear otra organización**, o desde la configuraci
 - `POST /api/v1/organizations/additional` usa la sesión y CSRF existentes. El nombre puede repetirse; el identificador es único sin distinguir mayúsculas. Se permiten hasta cinco intentos por hora por cuenta y por IP, sin cuota total de organizaciones. El exceso da `429` con `Retry-After`; si Redis no está disponible, `503` sin escritura. `POST /api/v1/organizations` mantiene su contrato de alta inicial.
 - **Despliegue: 074 → API → frontend**, sin actualización de worker requerida. **Rollback:** cerrar el POST adicional, retirar su entrada en el frontend y volver a la API anterior. Conservar la 074 y las organizaciones creadas; no relajar TOTP, CSRF ni el limitador.
 
+## Preferencias sincronizadas de cuenta (F23, spec 058)
+
+En **Cuenta → Preferencias** (`/account/preferences`, también accesible desde el alta inicial de organización), el titular puede guardar el tema —Oscuro, Claro o Sistema— y el idioma —español o inglés— sin membresía activa. Los selectores que indican **Cuenta** guardan solo el ajuste elegido. Los de la consulta pública siempre cambian solo el navegador, incluso con una sesión abierta.
+
+Fuera de la consulta pública, se empieza con los ajustes locales y se aplica cada valor guardado al reconocer la sesión, iniciar sesión o recargar/reabrir la aplicación. Los valores locales no se copian a la cuenta y no hay actualización en directo entre sesiones. Si la lectura falla, se mantienen los ajustes locales; si falla el guardado, se mantiene el último resultado confirmado y se puede reintentar.
+
+**Despliegue: 078 → API → frontend. Rollback: frontend → API, conservando 078.** Véase el [runbook de F23](docs/despliegue-preferencias-cuenta.md) para las comprobaciones de exportación y borrado.
+
 ## Exportaciones CSV (spec 048)
 
 Sin migración ni variables nuevas, y sin dependencias: el CSV lo genera el backend con la biblioteca estándar. Solo en el Workspace; la vista pública no cambia. Cualquier miembro (también el observador) puede descargar.
