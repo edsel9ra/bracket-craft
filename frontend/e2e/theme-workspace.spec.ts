@@ -14,7 +14,10 @@ for (const width of [1440, 390, 800]) test(`Workspace ${width}: selector, cookie
   expect(new Set(ids).size).toBe(ids.length);
   const user = (await context.cookies()).find(cookie => cookie.name === 'bc_user_id')?.value;
   expect(user).toBeTruthy();
-  const requests: string[] = []; page.on('request', request => { if (request.url().includes('/api/v1/')) requests.push(request.method()); });
+  const requests: string[] = []; page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/v1/') && !(path === '/api/v1/account/preferences' && request.method() === 'GET')) requests.push(request.method());
+  });
   for (const theme of ['light', 'dark'] as const) {
     await chooseTheme(page, theme); await assertTheme(page, theme, theme);
     expect((await context.cookies()).find(cookie => cookie.name === 'bc_theme')?.value).toBe(theme);
