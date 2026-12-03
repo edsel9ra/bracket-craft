@@ -1,6 +1,6 @@
 # Spec 059 — Rotación de la clave de datos de jugador
 
-Estado: borrador. Pendiente de aprobación del usuario.
+Estado: aprobada el 2026-12-03 («Apruebo la spec 059»). Plan y tareas pendientes de aprobación.
 
 ## Decisiones del usuario (2026-12-03)
 
