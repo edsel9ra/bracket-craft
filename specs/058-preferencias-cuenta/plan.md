@@ -1,6 +1,6 @@
 # Plan — Spec 058: Tema y preferencias sincronizados con la cuenta (F23)
 
-Estado: borrador (2026-12-03), pendiente de aprobación. La spec se aprobó el 2026-12-03.
+Estado: aprobado el 2026-12-03 («Apruebo el plan y las tareas»). La spec se aprobó el 2026-12-03.
 
 ## 1. Alcance y bloques
 

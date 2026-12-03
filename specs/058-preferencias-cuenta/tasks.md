@@ -1,6 +1,6 @@
 # Tareas — Spec 058: Tema y preferencias sincronizados con la cuenta (F23)
 
-Estado: borrador (2026-12-03), pendiente de aprobación. Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los nombres de archivos de pruebas nuevos se introducen en la tarea indicada. Nunca ejecutar pruebas de escritura contra producción o bases compartidas.
+Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los nombres de archivos de pruebas nuevos se introducen en la tarea indicada. Nunca ejecutar pruebas de escritura contra producción o bases compartidas.
 
 ## Bloque A — BD y backend
 
