@@ -9,6 +9,8 @@ import type { ThemePreference } from '~/utils/theme';
 definePageMeta({ middleware: ['session'] });
 
 const auth = useAuthStore();
+const route = useRoute();
+const backTo = computed(() => route.query.from === 'admin' ? '/admin' : auth.organizationId ? '/workspace' : '/organization');
 const { locale, t } = useI18n();
 const { preference } = useTheme();
 const { owner, saved, loading, saving, readError, saveError, load, save } = useAccountPreferences();
@@ -49,7 +51,7 @@ async function submit() {
 <template>
   <main id="main-content" class="account-preferences-page">
     <Surface as="section" class="account-preferences-card">
-      <NuxtLink :to="auth.organizationId ? '/workspace' : '/organization'">{{ t('common.back') }}</NuxtLink>
+      <NuxtLink :to="backTo">{{ t('common.back') }}</NuxtLink>
       <h1>{{ t('preferences.title') }}</h1>
       <p>{{ t('preferences.intro') }}</p>
       <p v-if="loading" role="status">{{ t('preferences.loading') }}</p>

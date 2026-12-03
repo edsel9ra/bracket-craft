@@ -40,6 +40,9 @@ const accountMenuOpen = ref(false);
 const platformAccess = useState<'unknown' | 'allowed' | 'denied'>('workspace-platform-access', () => 'unknown');
 
 const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
+const accountPreferencesTo = computed(() => isAdminRoute.value
+  ? { path: '/account/preferences', query: { from: 'admin' } }
+  : '/account/preferences');
 const showAdminLink = computed(() => isAdminRoute.value || platformAccess.value === 'allowed');
 const canManageMembers = computed(() => auth.hasPermission('MANAGE_MEMBERS'));
 const canViewAudit = computed(() => auth.hasPermission('VIEW_ORGANIZATION_AUDIT'));
@@ -180,7 +183,7 @@ onMounted(() => {
               {{ t('shell.account') }} <span aria-hidden="true">v</span>
             </button>
             <div v-if="accountMenuOpen" class="workspace-account-menu" role="menu">
-              <NuxtLink to="/account/preferences" role="menuitem" @click="accountMenuOpen = false">{{ t('preferences.title') }}</NuxtLink>
+              <NuxtLink :to="accountPreferencesTo" role="menuitem" @click="accountMenuOpen = false">{{ t('preferences.title') }}</NuxtLink>
               <NuxtLink v-if="auth.organizations.length" to="/organization/new" role="menuitem" @click="accountMenuOpen = false">{{ t('organization.additional.title') }}</NuxtLink>
               <NuxtLink to="/account/google" role="menuitem" @click="accountMenuOpen = false">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
@@ -243,7 +246,7 @@ onMounted(() => {
             </div>
             <div class="workspace-mobile-account">
               <span>{{ t('shell.account') }}</span>
-              <NuxtLink to="/account/preferences" class="workspace-mobile-account-link" @click="closeMenus">{{ t('preferences.title') }}</NuxtLink>
+              <NuxtLink :to="accountPreferencesTo" class="workspace-mobile-account-link" @click="closeMenus">{{ t('preferences.title') }}</NuxtLink>
               <NuxtLink v-if="auth.organizations.length" to="/organization/new" class="workspace-mobile-account-link" @click="closeMenus">{{ t('organization.additional.title') }}</NuxtLink>
               <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
               <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>

@@ -8,7 +8,7 @@ import { compileScript, parse } from 'vue/compiler-sfc';
 
 const read = (path: string) => readFileSync(new URL(`../app/${path}`, import.meta.url), 'utf8');
 
-function pageHarness() {
+function pageHarness(query: Record<string, unknown> = {}, organizationId: string | null = null) {
   const owner = vue.ref<string | null>('first');
   const saving = vue.ref(false);
   const saved = vue.ref({ theme: null, locale: null });
@@ -26,7 +26,8 @@ function pageHarness() {
   runInNewContext(code, {
     ...vue, exports, require: (path: string) => path === 'vue' ? vue : {},
     definePageMeta() {}, useHead() {},
-    useAuthStore: () => ({ organizationId: null }),
+    useAuthStore: () => ({ organizationId }),
+    useRoute: () => ({ query }),
     useI18n: () => ({ t: (key: string) => key, locale: vue.ref('es') }),
     useTheme: () => ({ preference: vue.ref('dark') }),
     useAccountPreferences: () => ({
@@ -62,6 +63,23 @@ test('the session-only form allows an explicit save of a local default and retri
   assert.equal(page.confirmed.value, false);
 });
 
+test('Volver returns to Administration only for that entry point', () => {
+  const source = read('pages/account/preferences.vue');
+  const destination = source.match(/<NuxtLink :to="([^"]+)">\{\{ t\('common\.back'\) \}\}/)?.[1];
+  assert.ok(destination);
+  for (const [query, organization, expected] of [
+    [{ from: 'admin' }, null, '/admin'],
+    [{ from: 'admin' }, 'organization-id', '/admin'],
+    [{}, 'organization-id', '/workspace'],
+    [{}, null, '/organization'],
+    [{ from: '//example.com' }, 'organization-id', '/workspace'],
+  ] as const) {
+    const { page } = pageHarness(query, organization);
+    const context = Object.fromEntries(Object.entries(page).map(([key, value]) => [key, vue.unref(value)]));
+    assert.equal(runInNewContext(destination, context), expected);
+  }
+});
+
 test('account entry points, localized feedback and local-only public selectors are wired', () => {
   const page = read('pages/account/preferences.vue');
   assert.match(page, /middleware: \['session'\]/);
@@ -69,7 +87,9 @@ test('account entry points, localized feedback and local-only public selectors a
   assert.match(page, /role="status"/);
   assert.match(page, /role="alert"/);
   assert.match(read('pages/organization.vue'), /to="\/account\/preferences"/);
-  assert.equal([...read('components/WorkspaceShell.vue').matchAll(/to="\/account\/preferences"/g)].length, 2);
+  const shell = read('components/WorkspaceShell.vue');
+  assert.equal([...shell.matchAll(/:to="accountPreferencesTo"/g)].length, 2);
+  assert.match(shell, /accountPreferencesTo = computed\(\(\) => isAdminRoute\.value\s*\? \{ path: '\/account\/preferences', query: \{ from: 'admin' \} \}\s*: '\/account\/preferences'\)/);
   const publicGroup = read('components/PublicPreferences.vue');
   assert.match(publicGroup, /<ThemeSwitcher :local-only="props.localOnly"/);
   assert.match(publicGroup, /<LanguageSwitcher :local-only="props.localOnly"/);
