@@ -2,10 +2,6 @@
 const props = withDefaults(defineProps<{ inline?: boolean; id?: string }>(), { inline: false, id: 'language-select' });
 
 const { locale, t, setLocale } = useI18n();
-
-useHead(() => ({
-  htmlAttrs: { lang: locale.value },
-}));
 </script>
 
 <template>

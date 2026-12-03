@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { resolvePreferences } from '../app/utils/accountPreferences.ts';
 import ts from 'typescript';
 import * as vue from 'vue';
 import { compileScript, parse } from 'vue/compiler-sfc';
@@ -23,7 +24,8 @@ function translate(locale: 'es' | 'en') {
   const exports = {} as { useI18n: () => { t: (key: string, values?: Record<string, string>) => string } };
   runInNewContext(i18nCode, {
     exports, ...vue, useCookie: () => vue.ref(locale),
-    require: () => ({ normalizeLocale: (value: string) => value }),
+    require: () => ({ resolvePreferences, normalizeLocale: (value: string) => value }),
+    usePreferencePresentation: () => ({ effectiveAccount: vue.shallowRef(null) }),
   });
   return exports.useI18n().t;
 }

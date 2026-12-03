@@ -1,4 +1,5 @@
 import { STAGE_FORMATS } from '~/constants/stageFormats';
+import { resolvePreferences } from '~/utils/accountPreferences';
 import {
   formatDate as formatDateValue,
   formatDateTime as formatDateTimeValue,
@@ -4161,13 +4162,15 @@ const messages: Record<Locale, Record<string, string>> = {
 };
 
 export function useI18n() {
-  const locale = useCookie<Locale>('bc_locale', {
+  const { effectiveAccount } = usePreferencePresentation();
+  const localLocale = useCookie<Locale>('bc_locale', {
     default: () => 'es',
     sameSite: 'lax',
     secure: !import.meta.dev,
     maxAge: 60 * 60 * 24 * 365,
   });
-  if (locale.value !== 'es' && locale.value !== 'en') locale.value = normalizeLocale(locale.value);
+  if (localLocale.value !== 'es' && localLocale.value !== 'en') localLocale.value = normalizeLocale(localLocale.value);
+  const locale = computed(() => resolvePreferences({ locale: localLocale.value }, effectiveAccount.value).locale);
 
   function currentLocale(): Locale {
     return normalizeLocale(locale.value);
@@ -4179,7 +4182,7 @@ export function useI18n() {
   }
 
   function setLocale(nextLocale: Locale) {
-    locale.value = normalizeLocale(nextLocale);
+    localLocale.value = normalizeLocale(nextLocale);
   }
 
   function statusLabel(status: string | null | undefined): string {
@@ -4230,6 +4233,7 @@ export function useI18n() {
 
   return {
     locale,
+    localLocale: computed(() => localLocale.value),
     dateLocale,
     t,
     setLocale,

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import ConfirmDialog from '~/components/ui/ConfirmDialog.vue';
 import PublicPreferences from '~/components/PublicPreferences.vue';
+import { isPublicPreferencesRoute } from '~/utils/accountPreferences';
 import { describeTheme } from '~/utils/theme';
+const route = useRoute();
+const { publicView } = usePreferencePresentation();
+watch(() => route.path, (path) => { publicView.value = isPublicPreferencesRoute(path); }, { immediate: true, flush: 'sync' });
 const { preference } = useTheme();
 useHead(() => describeTheme(preference.value));
-const { t } = useI18n();
-const route = useRoute();
+const { locale, t } = useI18n();
+useHead(() => ({ htmlAttrs: { lang: locale.value } }));
 const isWorkspaceRoute = computed(() => (
   route.path === '/admin'
   || route.path.startsWith('/admin/')
