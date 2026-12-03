@@ -103,7 +103,6 @@ for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account prefere
   const themeSelect = controls.locator('.theme-switcher select');
   const languageSelect = controls.locator('.language-switcher select');
   const calendar = page.locator('.workspace-tournament-links a[href$="/calendar"]');
-  const topbar = page.locator('.workspace-topbar');
   if (width !== 390) {
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
@@ -113,9 +112,30 @@ for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account prefere
     const next = theme === 'light' ? 'dark' : 'light';
     await assertTheme(page, theme, theme);
     failTheme = true;
+    const firstLayout = width === 390 ? null : await calendar.evaluateHandle(link => {
+      const header = document.querySelector('.workspace-topbar')!;
+      const control = header.querySelector('.workspace-desktop-controls .theme-switcher')!;
+      const sample: { belowHeader: boolean; receivesClicks: boolean }[] = [];
+      const observer = new MutationObserver(() => {
+        if (!control.querySelector('[role="alert"]')) return;
+        const { x, y, width, height } = link.getBoundingClientRect();
+        sample.push({
+          belowHeader: y >= header.getBoundingClientRect().bottom,
+          receivesClicks: link.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+        });
+        observer.disconnect();
+      });
+      observer.observe(control, { childList: true, subtree: true });
+      return sample;
+    });
     await themeSelect.selectOption(next);
     const alert = controls.getByRole('alert');
     const retry = controls.getByRole('button', { name: /^(Retry|Reintentar)$/ });
+    if (firstLayout) {
+      await expect(alert).toBeVisible();
+      expect(await firstLayout.jsonValue()).toEqual([{ belowHeader: true, receivesClicks: true }]);
+      await firstLayout.dispose();
+    }
     for (const language of ['en', 'es']) {
       await languageSelect.selectOption(language);
       await expect(page.locator('html')).toHaveAttribute('lang', language);
@@ -134,14 +154,15 @@ for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account prefere
       if (width !== 390) {
         await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
         await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
-        const header = (await topbar.boundingBox())!;
-        const link = (await calendar.boundingBox())!;
-        expect.soft(link.y, `${width} ${theme} ${language}: calendar is below the sticky header`)
-          .toBeGreaterThanOrEqual(header.y + header.height);
-        expect.soft(await calendar.evaluate(element => {
+        await expect.poll(() => calendar.evaluate(element => {
+          const header = document.querySelector('.workspace-topbar')!.getBoundingClientRect();
           const { x, y, width, height } = element.getBoundingClientRect();
-          return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-        }), `${width} ${theme} ${language}: calendar receives clicks`).toBe(true);
+          return {
+            belowHeader: y >= header.bottom,
+            receivesClicks: element.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          };
+        }), { message: `${width} ${theme} ${language}: calendar stays clickable below the sticky header` })
+          .toEqual({ belowHeader: true, receivesClicks: true });
       }
     }
     failTheme = false;
