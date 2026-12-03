@@ -37,6 +37,9 @@ const { switchingOrganization, organizationError, switchOrganization } = useOrga
 
 const mobileMenuOpen = ref(false);
 const accountMenuOpen = ref(false);
+const topbar = useTemplateRef<HTMLElement>('topbar');
+const topbarHeight = ref<number>();
+let topbarObserver: ResizeObserver | undefined;
 const platformAccess = useState<'unknown' | 'allowed' | 'denied'>('workspace-platform-access', () => 'unknown');
 
 const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
@@ -140,6 +143,16 @@ async function navigateTournamentSection(event: Event) {
 watch(() => route.fullPath, closeMenus);
 
 onMounted(() => {
+  const element = topbar.value;
+  if (!element) return;
+  const measure = () => { topbarHeight.value = Math.ceil(element.getBoundingClientRect().height); };
+  measure();
+  topbarObserver = new ResizeObserver(measure);
+  topbarObserver.observe(element, { box: 'border-box' });
+});
+onBeforeUnmount(() => topbarObserver?.disconnect());
+
+onMounted(() => {
   if (auth.userId && !auth.organizations.length) void auth.loadOrganizations().catch(() => undefined);
   const currentTournament = props.tournament;
   if (currentTournament?.id && !currentTournament.name && !tournamentsStore.tournaments.length) {
@@ -150,8 +163,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="workspace-shell-root">
-    <header class="workspace-topbar">
+  <div class="workspace-shell-root" :style="topbarHeight === undefined ? undefined : { '--workspace-topbar-height': `${topbarHeight}px` }">
+    <header ref="topbar" class="workspace-topbar">
       <div class="container workspace-topbar-inner">
         <NuxtLink to="/workspace" class="workspace-brand" aria-label="Bracket Craft">
           <span class="workspace-brand-dot" aria-hidden="true" />
@@ -305,7 +318,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.workspace-shell-root { min-height: 100vh; }
+.workspace-shell-root { --workspace-topbar-height: 70px; --workspace-anchor-gap: 75px; min-height: 100vh; }
 .workspace-topbar { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid color-mix(in srgb, var(--color-muted) 16%, transparent); background: color-mix(in srgb, var(--color-canvas) 90%, transparent); backdrop-filter: blur(18px); }
 .workspace-topbar-inner { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-6); min-height: 70px; }
 .workspace-brand { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-xs); font-weight: 900; letter-spacing: 0.16em; text-decoration: none; }
@@ -358,8 +371,8 @@ onMounted(() => {
 .workspace-mobile-logout:hover { color: var(--color-danger); }
 .workspace-organization-error { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-danger-border); border-radius: var(--radius-sm); color: var(--color-danger); font-size: var(--text-xs); }
 .workspace-organization-error-desktop { margin-bottom: calc(-1 * var(--space-1)); }
-.workspace-context { position: sticky; top: 70px; z-index: 30; padding-top: var(--space-3); background: linear-gradient(var(--color-canvas) 75%, transparent); }
-:global(.workspace-shell-root [id]) { scroll-margin-top: 145px; }
+.workspace-context { position: sticky; top: var(--workspace-topbar-height); z-index: 30; padding-top: var(--space-3); background: linear-gradient(var(--color-canvas) 75%, transparent); }
+:global(.workspace-shell-root [id]) { scroll-margin-top: calc(var(--workspace-topbar-height) + var(--workspace-anchor-gap)); }
 .workspace-breadcrumbs { padding-bottom: var(--space-2); }
 .workspace-breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none; color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-breadcrumbs li { display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -383,11 +396,10 @@ onMounted(() => {
   .workspace-control-label { display: none; }
 }
 @media (max-width: 760px) {
+  .workspace-shell-root { --workspace-topbar-height: 62px; --workspace-anchor-gap: 63px; }
   .workspace-topbar-inner { display: flex; min-height: 62px; }
   .workspace-primary-nav, .workspace-desktop-controls { display: none; }
   .workspace-menu-toggle { display: inline-flex; }
-  .workspace-context { top: 62px; }
-  :global(.workspace-shell-root [id]) { scroll-margin-top: 125px; }
   .workspace-tournament-nav { align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .workspace-tournament-heading { min-width: 0; }
   .workspace-tournament-links { display: none; }

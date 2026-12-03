@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { discoverDemoData } from './demo.ts';
 import { assertNoDocumentOverflow } from './publicPolishChecks.ts';
 import { assertTheme, auditTheme, chooseTheme, waitThemeHydration } from './themeChecks.ts';
 import { installThemeFixtures, openThemeWorkspace } from './themeFixtures.ts';
@@ -90,12 +91,24 @@ for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account prefere
     });
   });
 
-  await openThemeWorkspace(page);
+  if (width === 390) {
+    await openThemeWorkspace(page);
+  } else {
+    const { tournamentId } = await discoverDemoData();
+    await page.goto(`/workspace/tournaments/${tournamentId}`);
+  }
   await waitThemeHydration(page);
   if (width === 390) await page.locator('.workspace-menu-toggle').click();
   const controls = page.locator(width === 390 ? '#workspace-mobile-menu' : '.workspace-desktop-controls');
   const themeSelect = controls.locator('.theme-switcher select');
   const languageSelect = controls.locator('.language-switcher select');
+  const calendar = page.locator('.workspace-tournament-links a[href$="/calendar"]');
+  const topbar = page.locator('.workspace-topbar');
+  if (width !== 390) {
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+    await calendar.click({ trial: true });
+  }
   for (const theme of ['light', 'dark'] as const) {
     const next = theme === 'light' ? 'dark' : 'light';
     await assertTheme(page, theme, theme);
@@ -118,10 +131,23 @@ for (const width of [1100, 1440, 390]) test(`Workspace ${width}: account prefere
         viewport: innerWidth,
       }));
       expect.soft(scrollWidth, `${width} ${theme} ${language}: document width`).toBeLessThanOrEqual(viewport);
+      if (width !== 390) {
+        await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+        const header = (await topbar.boundingBox())!;
+        const link = (await calendar.boundingBox())!;
+        expect.soft(link.y, `${width} ${theme} ${language}: calendar is below the sticky header`)
+          .toBeGreaterThanOrEqual(header.y + header.height);
+        expect.soft(await calendar.evaluate(element => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+        }), `${width} ${theme} ${language}: calendar receives clicks`).toBe(true);
+      }
     }
     failTheme = false;
     await retry.click();
     await expect(alert).toHaveCount(0);
     await assertTheme(page, next, next);
+    if (width !== 390) await calendar.click({ trial: true });
   }
 });
