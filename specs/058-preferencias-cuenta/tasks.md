@@ -4,8 +4,9 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en 
 
 ## Bloque A — BD y backend
 
-- [ ] **T1. Crear el almacenamiento privado y el merge por campo en la 078.** RF-002, RF-003, RF-006–RF-008; RNF-001–RNF-002.
+- [x] **T1. Crear el almacenamiento privado y el merge por campo en la 078.** RF-002, RF-003, RF-006–RF-008; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_078.py` con PostgreSQL 17 y `DATABASE_ADMIN_URL` verifica instalación limpia, 077→078 y reejecución con checksums previos intactos. Con `bracket_app` comprueba catálogo/RLS, grants, ausencia de cambios al rechazar, dos cuentas y dos organizaciones, cuenta sin membresía, sesión revocada, y escrituras concurrentes en campos distintos y en el mismo campo. Desde la raíz, `sh -n infra/postgres/migrate.sh` y, con variables libpq a PostgreSQL desechable, `sh infra/scripts/test_migrate_target.sh`.
+  - Evidencia: `FileNotFoundError: No existe la migración 078` → `4 passed in 4.44s` con PostgreSQL 17 y `bracket_app`. Runner: `OK: todas las pruebas de MIGRATION_TARGET pasaron`.
 - [ ] **T2. Integrar preferencias con exportación y borrado de la 055.** RF-007, RF-010; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_078.py tests/test_personal_data_export.py tests/test_personal_data_account_erasure.py tests/test_personal_data_google.py tests/test_microsoft_auth.py` con PostgreSQL y `bracket_app` cubre exportación sin fila, parcial y completa, exclusión de ajustes locales y ajenos, borrado atómico y guardado concurrente sin resurrección de la fila. Se conservan las pruebas por proveedor y el historial deportivo. Completar 078 en la rama antes de aplicarla a cualquier entorno compartido.
 - [ ] **T3. Exponer API privada autenticada, validada y sin dependencia de organización.** RF-002–RF-004, RF-006–RF-008; RNF-001–RNF-002, RNF-004.
