@@ -10,8 +10,10 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en 
 - [x] **T2. Integrar preferencias con exportación y borrado de la 055.** RF-007, RF-010; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_migration_078.py tests/test_personal_data_export.py tests/test_personal_data_account_erasure.py tests/test_personal_data_google.py tests/test_microsoft_auth.py` con PostgreSQL y `bracket_app` cubre exportación sin fila, parcial y completa, exclusión de ajustes locales y ajenos, borrado atómico y guardado concurrente sin resurrección de la fila. Se conservan las pruebas por proveedor y el historial deportivo. Completar 078 en la rama antes de aplicarla a cualquier entorno compartido.
   - Evidencia: `2 failed` (faltaba `account.preferences` en la exportación y quedaba la fila al borrar) → `31 passed in 25.33s`. Runner: 077 → 078 conservó los 77 checksums y fechas previas; reejecución sin cambios e instalación limpia con los mismos 78 checksums.
-- [ ] **T3. Exponer API privada autenticada, validada y sin dependencia de organización.** RF-002–RF-004, RF-006–RF-008; RNF-001–RNF-002, RNF-004.
+- [x] **T3. Exponer API privada autenticada, validada y sin dependencia de organización.** RF-002–RF-004, RF-006–RF-008; RNF-001–RNF-002, RNF-004.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_account_preferences.py tests/test_request_schema_strictness.py tests/test_auth_login.py tests/test_totp_login.py tests/test_totp_role_gates.py` verifica respuestas 200/401/403/409/422, vigencia restante, CSRF, respuestas no cacheables, mismatch del titular y ningún acceso cruzado ni bypass de acceso. `ruff check app tests`, `bandit -r app -ll`, `python -m compileall -q app` y `pytest -q` pasan.
+
+  - Evidencia: `2 failed` con 404 antes de registrar la ruta → `318 passed in 25.57s` en las pruebas focalizadas con PostgreSQL 17 y `bracket_app`; Ruff, Bandit y compileall terminaron con código 0.
 
 ## Bloque B — frontend, E2E y documentación
 
