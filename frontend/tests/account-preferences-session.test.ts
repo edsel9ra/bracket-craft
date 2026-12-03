@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import * as vue from 'vue';
 import { createPreferencesSession } from '../app/utils/accountPreferencesSession.ts';
 
 function deferred<T>() {
@@ -140,4 +144,92 @@ test('mismatched, failed and late responses never become account presentation', 
   assert.equal(session.saved.value?.theme, 'dark');
   session.setContext(null, 2, false);
   assert.equal(session.saved.value, null);
+});
+
+for (const status of [200, 503, 409] as const) {
+  test(`queues a second field behind PATCH ${status} without sharing its outcome`, async () => {
+    const { session, calls } = harness();
+    session.setContext('a', 0, false);
+    await tick();
+    calls[0]!.result.resolve(data('a'));
+    await tick();
+
+    const first = session.save({ theme: 'light' });
+    const second = session.save({ locale: 'es' });
+    assert.equal(calls.length, 2);
+    if (status === 200) calls[1]!.result.resolve(data('a', 'light'));
+    else calls[1]!.result.reject({ status });
+    assert.equal(await first, status === 200);
+
+    if (status === 409) {
+      assert.equal(await second, false);
+      assert.equal(session.saveError.value, 'context');
+      assert.equal(calls.length, 2);
+      return;
+    }
+    assert.equal(session.saving.value, true);
+    assert.deepEqual(calls[2]?.options, { method: 'PATCH', body: { expected_user_id: 'a', locale: 'es' } });
+    calls[2]!.result.resolve({ ...data('a', status === 200 ? 'light' : 'system'), locale: 'es' });
+    assert.equal(await second, true);
+    assert.equal(session.saved.value?.locale, 'es');
+    assert.equal(session.saving.value, false);
+  });
+}
+
+test('queued saves cannot cross a session generation, even for the same owner', async () => {
+  const { session, calls } = harness();
+  session.setContext('a', 0, false);
+  await tick();
+  calls[0]!.result.resolve(data('a'));
+  await tick();
+  const first = session.save({ theme: 'light' });
+  const second = session.save({ locale: 'es' });
+  session.setContext('a', 1, false);
+  assert.equal(await second, false);
+  calls[2]!.result.resolve(data('a', 'dark'));
+  await tick();
+  calls[1]!.result.resolve(data('a', 'light'));
+  assert.equal(await first, false);
+  assert.equal(session.saved.value?.theme, 'dark');
+  assert.equal(calls.length, 3);
+});
+
+test('a successful queued selector does not clear the failed selector’s retry', async () => {
+  const { session, calls } = harness();
+  session.setContext('a', 0, false);
+  await tick();
+  calls[0]!.result.resolve(data('a'));
+  await tick();
+  const source = readFileSync(new URL('../app/composables/usePreferenceSelector.ts', import.meta.url), 'utf8');
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const exports = {} as { usePreferenceSelector(field: 'theme' | 'locale', localOnly: () => boolean): {
+    saveChoice: (value: string) => Promise<void>;
+    retryChoice: () => void;
+    error: vue.Ref<string | null>;
+    pending: vue.Ref<boolean>;
+  } };
+  runInNewContext(code, {
+    ...vue, exports, require: () => ({ isThemePreference: (value: string) => value === 'light' }),
+    usePreferencePresentation: () => ({ publicView: vue.ref(false) }),
+    useAccountPreferences: () => session,
+  });
+  const theme = exports.usePreferenceSelector('theme', () => false);
+  const locale = exports.usePreferenceSelector('locale', () => false);
+  const failedTheme = theme.saveChoice('light');
+  const queuedLocale = locale.saveChoice('en');
+  assert.equal(locale.pending.value, true);
+  assert.equal(calls.length, 2);
+  calls[1]!.result.reject({ status: 503 });
+  await failedTheme;
+  assert.equal(theme.error.value, 'failed');
+  assert.equal(locale.error.value, null);
+  calls[2]!.result.resolve({ ...data('a'), locale: 'en' });
+  await queuedLocale;
+  assert.equal(theme.error.value, 'failed');
+  theme.retryChoice();
+  assert.deepEqual(calls[3]?.options, { method: 'PATCH', body: { expected_user_id: 'a', theme: 'light' } });
+  calls[3]!.result.resolve({ ...data('a', 'light'), locale: 'en' });
+  await tick();
+  assert.equal(theme.error.value, null);
+  assert.deepEqual(session.saved.value, { theme: 'light', locale: 'en' });
 });

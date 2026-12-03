@@ -1,29 +1,43 @@
 import type { AccountPreferences } from '~/utils/accountPreferences';
+import type { PreferenceSaveError } from '~/utils/accountPreferencesSession';
 import { isThemePreference } from '~/utils/theme';
 
 export function usePreferenceSelector(field: keyof AccountPreferences, localOnly: () => boolean) {
   const { publicView } = usePreferencePresentation();
-  const { owner, save, saveError } = useAccountPreferences();
+  const { owner, save } = useAccountPreferences();
   const account = computed(() => !localOnly() && !publicView.value && Boolean(owner.value));
   const pending = ref(false);
   const retry = shallowRef<{ user: string; value: string } | null>(null);
-  const error = computed(() => retry.value && !localOnly() && !publicView.value ? saveError.value : null);
+  const saveError = ref<PreferenceSaveError | null>(null);
+  const error = computed(() => !localOnly() && !publicView.value ? saveError.value : null);
+  let choice = 0;
   watch([owner, publicView], ([user, isPublic]) => {
-    if (isPublic || (user && retry.value?.user !== user)) retry.value = null;
+    retry.value = null;
+    saveError.value = null;
+    if (user || isPublic) {
+      choice++;
+      pending.value = false;
+    }
   }, { flush: 'sync' });
 
   async function saveChoice(value: string, user = owner.value) {
-    if (!user || !account.value || pending.value) return;
+    if (!user || !account.value) return;
     const patch = field === 'theme'
       ? (isThemePreference(value) ? { theme: value } : null)
       : (value === 'es' || value === 'en' ? { locale: value } as const : null);
     if (!patch) return;
+    const current = ++choice;
     pending.value = true;
-    retry.value = { user, value };
+    retry.value = null;
+    saveError.value = null;
     try {
-      if (await save(patch, user)) retry.value = null;
+      await save(patch, user, failure => {
+        if (current !== choice || publicView.value || localOnly()) return;
+        saveError.value = failure;
+        if (failure === 'failed') retry.value = { user, value };
+      });
     } finally {
-      pending.value = false;
+      if (current === choice) pending.value = false;
     }
   }
 

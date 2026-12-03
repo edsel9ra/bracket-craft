@@ -41,9 +41,20 @@ export function createPreferencesSession(transport: Transport, saved: Ref<Accoun
   let revision = 0;
   let cancelExpiry: (() => void) | undefined;
   let expiresAt = 0;
+  const queue: {
+    patch: PreferencePatch;
+    expected: string;
+    resolve: (saved: boolean) => void;
+    onError?: (error: PreferenceSaveError) => void;
+  }[] = [];
+
+  function discardQueue() {
+    for (const { resolve } of queue.splice(0)) resolve(false);
+  }
 
   function abortPending() {
     revision++;
+    discardQueue();
     loading.value = false;
     saving.value = false;
   }
@@ -112,36 +123,56 @@ export function createPreferencesSession(transport: Transport, saved: Ref<Accoun
     }
     if (nextPublic && loading.value) abortPending();
     publicView = nextPublic;
+    if (publicView) discardQueue();
     if (!publicView && owner.value && transport.now() >= expiresAt) invalidate();
     void Promise.resolve().then(() => { if (!attempted) return load(); });
   }
 
-  async function save(patch: PreferencePatch, expected = owner.value) {
-    if (!expected || expected !== owner.value || publicView || invalid || saving.value || !Object.keys(patch).length) return false;
+  async function saveNext() {
+    const entry = queue.shift();
+    if (!entry) {
+      saving.value = false;
+      return;
+    }
+    const { patch, expected, resolve, onError } = entry;
     if (transport.now() >= expiresAt) {
       invalidate('session');
-      return false;
+      onError?.('session');
+      resolve(false);
+      return;
     }
     const requestRevision = revision;
     saving.value = true;
     saveError.value = null;
     const started = transport.now();
+    let confirmed = false;
     try {
       const response = await transport.request(path, { method: 'PATCH', body: { ...patch, expected_user_id: expected } });
-      if (requestRevision !== revision) return false;
-      if (confirm(response, expected, started)) return true;
-      if (!invalid) invalidate('context');
-      return false;
+      if (requestRevision !== revision) return;
+      confirmed = confirm(response, expected, started);
+      if (!confirmed && !invalid) {
+        invalidate('context');
+        onError?.('context');
+      }
     } catch (cause) {
-      if (requestRevision !== revision) return false;
+      if (requestRevision !== revision) return;
       const status = failureStatus(cause);
-      if (status === 401) invalidate('session');
-      else if (status === 409) invalidate('context');
-      else saveError.value = 'failed';
-      return false;
+      const error = status === 401 ? 'session' : status === 409 ? 'context' : 'failed';
+      if (error === 'failed') saveError.value = error;
+      else invalidate(error);
+      onError?.(error);
     } finally {
-      if (requestRevision === revision) saving.value = false;
+      resolve(confirmed);
+      if (requestRevision === revision) void saveNext();
     }
+  }
+
+  async function save(patch: PreferencePatch, expected = owner.value, onError?: (error: PreferenceSaveError) => void) {
+    if (!expected || expected !== owner.value || publicView || invalid || !Object.keys(patch).length) return false;
+    return new Promise<boolean>(resolve => {
+      queue.push({ patch: { ...patch }, expected, resolve, onError });
+      if (!saving.value) void saveNext();
+    });
   }
 
   return { owner, saved, loading, saving, readError, saveError, setContext, load, save };
