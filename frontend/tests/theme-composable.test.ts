@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import ts from 'typescript';
 import { computed, shallowRef } from 'vue';
+import { resolvePreferences } from '../app/utils/accountPreferences.ts';
 import * as theme from '../app/utils/theme.ts';
 
 function harness(raw?: unknown, client = false, blocked = false) {
@@ -15,7 +16,8 @@ function harness(raw?: unknown, client = false, blocked = false) {
   const exports: { useTheme?: () => { preference: { value: string }; setTheme: (value: unknown) => boolean } } = {};
   const document = Object.defineProperty({}, 'cookie', { set(value: string) { writes.push(value); if (blocked) throw new Error('Storage denied'); } });
   runInNewContext(javascript, {
-    exports, require: () => theme, computed, document,
+    exports, require: () => ({ ...theme, resolvePreferences }), computed, document,
+    usePreferencePresentation: () => ({ effectiveAccount: shallowRef(null) }),
     useState(key: string, initialize: () => unknown) {
       if (!state.has(key)) state.set(key, shallowRef(initialize()));
       return state.get(key);

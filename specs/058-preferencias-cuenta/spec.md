@@ -1,6 +1,6 @@
 # Spec 058 — Tema y preferencias sincronizados con la cuenta (F23)
 
-Estado: aprobada el 2026-12-03 («Apruebo la spec 058»). Plan y tareas pendientes de aprobación.
+Estado: implementada y aceptada el 2026-12-03 («Acepto la 058»). Spec, plan y tareas aprobados el 2026-12-03.
 
 ## Decisiones del usuario (2026-12-02)
 

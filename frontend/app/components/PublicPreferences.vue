@@ -2,6 +2,7 @@
 import ThemeSwitcher from '~/components/ThemeSwitcher.vue';
 import { placeFloatingTheme } from '~/utils/floatingPreferences';
 
+const props = withDefaults(defineProps<{ localOnly?: boolean }>(), { localOnly: true });
 const group = useTemplateRef<HTMLDivElement>('group');
 const placement = shallowRef<{ direction: 'row' | 'column'; height: number } | null>(null);
 let cleanup = () => {};
@@ -66,8 +67,8 @@ onBeforeUnmount(() => cleanup());
 
 <template>
   <div ref="group" class="public-preferences" :class="{ 'is-ready': placement, 'is-stacked': placement?.direction === 'column' }" :style="{ height: placement?.direction === 'column' ? `${placement.height}px` : undefined }">
-    <ThemeSwitcher />
-    <LanguageSwitcher />
+    <ThemeSwitcher :local-only="props.localOnly" />
+    <LanguageSwitcher :local-only="props.localOnly" />
   </div>
 </template>
 

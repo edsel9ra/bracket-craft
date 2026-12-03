@@ -31,6 +31,10 @@ export async function openThemeTournament(page: Page, origin?: string) {
 }
 
 export async function installThemeFixtures(page: Page) {
+  await page.route('**/api/v1/account/preferences', route => route.fulfill({
+    status: 503,
+    headers: { 'Access-Control-Allow-Origin': route.request().headers()['origin'] ?? '*', 'Access-Control-Allow-Credentials': 'true' },
+  }));
   const data = JSON.parse(JSON.stringify(publicContract(4)).replaceAll('03100000', '03200000')) as ReturnType<typeof publicContract>;
   data.tournament.name = 'Torneo de aceptación 032';
   data.players[0]!.photo_url = '/032-missing-photo.png';

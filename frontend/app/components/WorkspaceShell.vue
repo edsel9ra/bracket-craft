@@ -37,9 +37,15 @@ const { switchingOrganization, organizationError, switchOrganization } = useOrga
 
 const mobileMenuOpen = ref(false);
 const accountMenuOpen = ref(false);
+const topbar = useTemplateRef<HTMLElement>('topbar');
+const topbarHeight = ref<number>();
+let topbarObserver: ResizeObserver | undefined;
 const platformAccess = useState<'unknown' | 'allowed' | 'denied'>('workspace-platform-access', () => 'unknown');
 
 const isAdminRoute = computed(() => route.path === '/admin' || route.path.startsWith('/admin/'));
+const accountPreferencesTo = computed(() => isAdminRoute.value
+  ? { path: '/account/preferences', query: { from: 'admin' } }
+  : '/account/preferences');
 const showAdminLink = computed(() => isAdminRoute.value || platformAccess.value === 'allowed');
 const canManageMembers = computed(() => auth.hasPermission('MANAGE_MEMBERS'));
 const canViewAudit = computed(() => auth.hasPermission('VIEW_ORGANIZATION_AUDIT'));
@@ -137,6 +143,16 @@ async function navigateTournamentSection(event: Event) {
 watch(() => route.fullPath, closeMenus);
 
 onMounted(() => {
+  const element = topbar.value;
+  if (!element) return;
+  const measure = () => { topbarHeight.value = Math.ceil(element.getBoundingClientRect().height); };
+  measure();
+  topbarObserver = new ResizeObserver(measure);
+  topbarObserver.observe(element, { box: 'border-box' });
+});
+onBeforeUnmount(() => topbarObserver?.disconnect());
+
+onMounted(() => {
   if (auth.userId && !auth.organizations.length) void auth.loadOrganizations().catch(() => undefined);
   const currentTournament = props.tournament;
   if (currentTournament?.id && !currentTournament.name && !tournamentsStore.tournaments.length) {
@@ -147,152 +163,156 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="workspace-shell-root">
-    <header class="workspace-topbar">
-      <div class="container workspace-topbar-inner">
-        <NuxtLink to="/workspace" class="workspace-brand" aria-label="Bracket Craft">
-          <span class="workspace-brand-dot" aria-hidden="true" />
-          <span>BRACKET CRAFT</span>
-        </NuxtLink>
+  <div class="workspace-shell-root" :style="topbarHeight === undefined ? undefined : { '--workspace-topbar-height': `${topbarHeight}px` }">
+    <div class="workspace-sticky">
+      <header ref="topbar" class="workspace-topbar">
+        <div class="container workspace-topbar-inner">
+          <NuxtLink to="/workspace" class="workspace-brand" aria-label="Bracket Craft">
+            <span class="workspace-brand-dot" aria-hidden="true" />
+            <span>BRACKET CRAFT</span>
+          </NuxtLink>
 
-        <div class="workspace-desktop-controls">
-          <div class="workspace-organization">
-            <span class="workspace-control-label">{{ t('shell.organization') }}</span>
-            <OrganizationSelect
-              v-if="auth.organizations.length > 1"
-              class="workspace-organization-select"
-              :disabled="switchingOrganization"
-              @change="switchOrganization"
-            />
-            <span v-else class="workspace-organization-name">{{ organizationName }}</span>
-          </div>
-          <LanguageSwitcher id="workspace-language-desktop" :inline="true" />
-          <ThemeSwitcher :inline="true" />
-          <div class="workspace-account">
-            <button
-              class="workspace-account-button"
-              type="button"
-              :aria-expanded="accountMenuOpen"
-              aria-haspopup="menu"
-              @click="accountMenuOpen = !accountMenuOpen"
-              @keydown.esc="accountMenuOpen = false"
-            >
-              {{ t('shell.account') }} <span aria-hidden="true">v</span>
-            </button>
-            <div v-if="accountMenuOpen" class="workspace-account-menu" role="menu">
-              <NuxtLink v-if="auth.organizations.length" to="/organization/new" role="menuitem" @click="accountMenuOpen = false">{{ t('organization.additional.title') }}</NuxtLink>
-              <NuxtLink to="/account/google" role="menuitem" @click="accountMenuOpen = false">{{ t('google.link.title') }}</NuxtLink>
-              <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
-              <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
-              <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
-              <NuxtLink to="/account/privacy" role="menuitem" @click="accountMenuOpen = false">{{ t('privacy.title') }}</NuxtLink>
-              <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
-            </div>
-          </div>
-        </div>
-
-        <nav class="workspace-primary-nav" :aria-label="t('shell.primaryNavigation')">
-          <NuxtLink
-            v-for="link in primaryLinks"
-            :key="link.key"
-            :to="link.to"
-            class="workspace-nav-link"
-            :aria-current="link.current ? 'page' : undefined"
-          >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
-        </nav>
-
-        <button
-          class="workspace-menu-toggle"
-          type="button"
-          :aria-expanded="mobileMenuOpen"
-          :aria-controls="'workspace-mobile-menu'"
-          @click="mobileMenuOpen = !mobileMenuOpen"
-        >
-          <span class="workspace-menu-icon" aria-hidden="true"><i /><i /></span>
-          {{ mobileMenuOpen ? t('shell.closeMenu') : t('shell.menu') }}
-        </button>
-      </div>
-
-      <div v-if="mobileMenuOpen" id="workspace-mobile-menu" class="workspace-mobile-menu">
-        <div class="container workspace-mobile-menu-inner">
-          <nav class="workspace-mobile-nav" :aria-label="t('shell.primaryNavigation')">
-            <NuxtLink
-              v-for="link in primaryLinks"
-              :key="`mobile-${link.key}`"
-              :to="link.to"
-              class="workspace-mobile-link"
-              :aria-current="link.current ? 'page' : undefined"
-              @click="closeMenus"
-            >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
-          </nav>
-
-          <div class="workspace-mobile-controls">
-            <label class="workspace-mobile-organization">
-              <span>{{ t('shell.organization') }}</span>
+          <div class="workspace-desktop-controls">
+            <div class="workspace-organization">
+              <span class="workspace-control-label">{{ t('shell.organization') }}</span>
               <OrganizationSelect
                 v-if="auth.organizations.length > 1"
+                class="workspace-organization-select"
                 :disabled="switchingOrganization"
                 @change="switchOrganization"
               />
-              <strong v-else>{{ organizationName }}</strong>
-            </label>
-            <div class="workspace-mobile-preferences">
-              <LanguageSwitcher id="workspace-language-mobile" :inline="true" />
-              <ThemeSwitcher :inline="true" />
+              <span v-else class="workspace-organization-name">{{ organizationName }}</span>
             </div>
-            <div class="workspace-mobile-account">
-              <span>{{ t('shell.account') }}</span>
-              <NuxtLink v-if="auth.organizations.length" to="/organization/new" class="workspace-mobile-account-link" @click="closeMenus">{{ t('organization.additional.title') }}</NuxtLink>
-              <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
-              <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
-              <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
-              <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
-              <NuxtLink to="/account/privacy" class="workspace-mobile-account-link">{{ t('privacy.title') }}</NuxtLink>
-              <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
+            <LanguageSwitcher id="workspace-language-desktop" :inline="true" />
+            <ThemeSwitcher :inline="true" />
+            <div class="workspace-account">
+              <button
+                class="workspace-account-button"
+                type="button"
+                :aria-expanded="accountMenuOpen"
+                aria-haspopup="menu"
+                @click="accountMenuOpen = !accountMenuOpen"
+                @keydown.esc="accountMenuOpen = false"
+              >
+                {{ t('shell.account') }} <span aria-hidden="true">v</span>
+              </button>
+              <div v-if="accountMenuOpen" class="workspace-account-menu" role="menu">
+                <NuxtLink :to="accountPreferencesTo" role="menuitem" @click="accountMenuOpen = false">{{ t('preferences.title') }}</NuxtLink>
+                <NuxtLink v-if="auth.organizations.length" to="/organization/new" role="menuitem" @click="accountMenuOpen = false">{{ t('organization.additional.title') }}</NuxtLink>
+                <NuxtLink to="/account/google" role="menuitem" @click="accountMenuOpen = false">{{ t('google.link.title') }}</NuxtLink>
+                <NuxtLink to="/account/password" role="menuitem" @click="accountMenuOpen = false">{{ t('password.change.title') }}</NuxtLink>
+                <NuxtLink to="/account/email" role="menuitem" @click="accountMenuOpen = false">{{ t('emailVerification.title') }}</NuxtLink>
+                <NuxtLink to="/account/totp" role="menuitem" @click="accountMenuOpen = false">{{ t('totp.account') }}</NuxtLink>
+                <NuxtLink to="/account/privacy" role="menuitem" @click="accountMenuOpen = false">{{ t('privacy.title') }}</NuxtLink>
+                <button type="button" role="menuitem" @click="logout">{{ t('common.logout') }}</button>
+              </div>
             </div>
-            <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>
+          </div>
+
+          <nav class="workspace-primary-nav" :aria-label="t('shell.primaryNavigation')">
+            <NuxtLink
+              v-for="link in primaryLinks"
+              :key="link.key"
+              :to="link.to"
+              class="workspace-nav-link"
+              :aria-current="link.current ? 'page' : undefined"
+            >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
+          </nav>
+
+          <button
+            class="workspace-menu-toggle"
+            type="button"
+            :aria-expanded="mobileMenuOpen"
+            :aria-controls="'workspace-mobile-menu'"
+            @click="mobileMenuOpen = !mobileMenuOpen"
+          >
+            <span class="workspace-menu-icon" aria-hidden="true"><i /><i /></span>
+            {{ mobileMenuOpen ? t('shell.closeMenu') : t('shell.menu') }}
+          </button>
+        </div>
+
+        <div v-if="mobileMenuOpen" id="workspace-mobile-menu" class="workspace-mobile-menu">
+          <div class="container workspace-mobile-menu-inner">
+            <nav class="workspace-mobile-nav" :aria-label="t('shell.primaryNavigation')">
+              <NuxtLink
+                v-for="link in primaryLinks"
+                :key="`mobile-${link.key}`"
+                :to="link.to"
+                class="workspace-mobile-link"
+                :aria-current="link.current ? 'page' : undefined"
+                @click="closeMenus"
+              >{{ link.label }}<span v-if="link.key === 'notifications' && unreadCount" class="workspace-nav-badge"> <span aria-hidden="true">{{ unreadCount }}</span><span class="visually-hidden">{{ t('notification.unreadCount', { count: unreadCount }) }}</span></span></NuxtLink>
+            </nav>
+
+            <div class="workspace-mobile-controls">
+              <label class="workspace-mobile-organization">
+                <span>{{ t('shell.organization') }}</span>
+                <OrganizationSelect
+                  v-if="auth.organizations.length > 1"
+                  :disabled="switchingOrganization"
+                  @change="switchOrganization"
+                />
+                <strong v-else>{{ organizationName }}</strong>
+              </label>
+              <div class="workspace-mobile-preferences">
+                <LanguageSwitcher id="workspace-language-mobile" :inline="true" />
+                <ThemeSwitcher :inline="true" />
+              </div>
+              <div class="workspace-mobile-account">
+                <span>{{ t('shell.account') }}</span>
+                <NuxtLink :to="accountPreferencesTo" class="workspace-mobile-account-link" @click="closeMenus">{{ t('preferences.title') }}</NuxtLink>
+                <NuxtLink v-if="auth.organizations.length" to="/organization/new" class="workspace-mobile-account-link" @click="closeMenus">{{ t('organization.additional.title') }}</NuxtLink>
+                <NuxtLink to="/account/google" class="workspace-mobile-account-link">{{ t('google.link.title') }}</NuxtLink>
+                <NuxtLink to="/account/password" class="workspace-mobile-account-link">{{ t('password.change.title') }}</NuxtLink>
+                <NuxtLink to="/account/email" class="workspace-mobile-account-link">{{ t('emailVerification.title') }}</NuxtLink>
+                <NuxtLink to="/account/totp" class="workspace-mobile-account-link">{{ t('totp.account') }}</NuxtLink>
+                <NuxtLink to="/account/privacy" class="workspace-mobile-account-link">{{ t('privacy.title') }}</NuxtLink>
+                <button class="workspace-mobile-logout" type="button" @click="logout">{{ t('common.logout') }}</button>
+              </div>
+              <p v-if="organizationError" class="workspace-organization-error" role="alert">{{ organizationError }}</p>
+            </div>
           </div>
         </div>
+      </header>
+
+      <div v-if="breadcrumbs.length || tournament" class="workspace-context container">
+        <nav v-if="breadcrumbs.length" class="workspace-breadcrumbs" :aria-label="t('shell.breadcrumbs')">
+          <ol>
+            <li v-for="(breadcrumb, index) in breadcrumbs" :key="`${breadcrumb.label}-${index}`">
+              <NuxtLink v-if="breadcrumb.to && !breadcrumb.current" :to="breadcrumb.to">{{ breadcrumb.label }}</NuxtLink>
+              <span v-else :aria-current="breadcrumb.current ? 'page' : undefined">{{ breadcrumb.label }}</span>
+            </li>
+          </ol>
+        </nav>
+
+        <nav v-if="tournament" class="workspace-tournament-nav" :aria-label="t('shell.tournamentNavigation')">
+          <div class="workspace-tournament-heading">
+            <span class="workspace-tournament-parent">{{ t('shell.tournaments') }}</span>
+            <strong>{{ tournamentLabel }}</strong>
+          </div>
+          <div class="workspace-tournament-links">
+            <NuxtLink
+              v-for="link in tournamentLinks"
+              :key="link.key"
+              :to="link.to"
+              :aria-current="activeSection === link.key ? 'page' : undefined"
+              :class="{ active: activeSection === link.key }"
+            >{{ link.label }}</NuxtLink>
+          </div>
+          <select
+            class="workspace-tournament-select"
+            :value="activeSection"
+            :aria-label="t('shell.tournamentNavigation')"
+            @change="navigateTournamentSection"
+          >
+            <option v-for="link in tournamentLinks" :key="`select-${link.key}`" :value="link.key">{{ link.label }}</option>
+          </select>
+        </nav>
       </div>
-    </header>
+    </div>
 
     <div v-if="organizationError && !mobileMenuOpen" class="container workspace-organization-error workspace-organization-error-desktop" role="alert">
       {{ organizationError }}
-    </div>
-
-    <div v-if="breadcrumbs.length || tournament" class="workspace-context container">
-      <nav v-if="breadcrumbs.length" class="workspace-breadcrumbs" :aria-label="t('shell.breadcrumbs')">
-        <ol>
-          <li v-for="(breadcrumb, index) in breadcrumbs" :key="`${breadcrumb.label}-${index}`">
-            <NuxtLink v-if="breadcrumb.to && !breadcrumb.current" :to="breadcrumb.to">{{ breadcrumb.label }}</NuxtLink>
-            <span v-else :aria-current="breadcrumb.current ? 'page' : undefined">{{ breadcrumb.label }}</span>
-          </li>
-        </ol>
-      </nav>
-
-      <nav v-if="tournament" class="workspace-tournament-nav" :aria-label="t('shell.tournamentNavigation')">
-        <div class="workspace-tournament-heading">
-          <span class="workspace-tournament-parent">{{ t('shell.tournaments') }}</span>
-          <strong>{{ tournamentLabel }}</strong>
-        </div>
-        <div class="workspace-tournament-links">
-          <NuxtLink
-            v-for="link in tournamentLinks"
-            :key="link.key"
-            :to="link.to"
-            :aria-current="activeSection === link.key ? 'page' : undefined"
-            :class="{ active: activeSection === link.key }"
-          >{{ link.label }}</NuxtLink>
-        </div>
-        <select
-          class="workspace-tournament-select"
-          :value="activeSection"
-          :aria-label="t('shell.tournamentNavigation')"
-          @change="navigateTournamentSection"
-        >
-          <option v-for="link in tournamentLinks" :key="`select-${link.key}`" :value="link.key">{{ link.label }}</option>
-        </select>
-      </nav>
     </div>
 
     <slot />
@@ -300,8 +320,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.workspace-shell-root { min-height: 100vh; }
-.workspace-topbar { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid color-mix(in srgb, var(--color-muted) 16%, transparent); background: color-mix(in srgb, var(--color-canvas) 90%, transparent); backdrop-filter: blur(18px); }
+.workspace-shell-root { --workspace-topbar-height: 70px; --workspace-anchor-gap: 75px; min-height: 100vh; }
+.workspace-sticky { position: sticky; top: 0; z-index: 40; }
+.workspace-topbar { position: relative; z-index: 1; border-bottom: 1px solid color-mix(in srgb, var(--color-muted) 16%, transparent); background: color-mix(in srgb, var(--color-canvas) 90%, transparent); backdrop-filter: blur(18px); }
 .workspace-topbar-inner { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--space-6); min-height: 70px; }
 .workspace-brand { display: inline-flex; flex: 0 0 auto; align-items: center; gap: var(--space-2); color: var(--color-ink); font-size: var(--text-xs); font-weight: 900; letter-spacing: 0.16em; text-decoration: none; }
 .workspace-brand:hover { color: var(--color-accent); }
@@ -332,8 +353,16 @@ onMounted(() => {
 .workspace-mobile-link { padding: var(--space-3) var(--space-3); border-radius: var(--radius-sm); color: var(--color-muted); font-size: var(--text-md); text-decoration: none; }
 .workspace-mobile-link:hover, .workspace-mobile-link[aria-current='page'] { background: color-mix(in srgb, var(--color-accent) 8%, transparent); color: var(--color-accent); }
 .workspace-mobile-controls { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
-.workspace-mobile-preferences { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.workspace-mobile-preferences { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .workspace-mobile-preferences :deep(.language-switcher-inline label) { display: inline; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline):has(> [role='alert'])) {
+  display: grid;
+  grid-template-columns: auto auto;
+}
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > [role='alert']),
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > button) { grid-column: 1 / -1; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > [role='alert']) { contain: inline-size; overflow-wrap: anywhere; }
+.workspace-shell-root :deep(:is(.language-switcher-inline, .theme-switcher-inline) > button) { justify-self: start; }
 .workspace-mobile-organization { display: grid; gap: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-mobile-organization span { letter-spacing: 0.08em; text-transform: uppercase; }
 .workspace-mobile-organization strong { color: var(--color-ink); font-size: var(--text-md); }
@@ -345,8 +374,8 @@ onMounted(() => {
 .workspace-mobile-logout:hover { color: var(--color-danger); }
 .workspace-organization-error { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--color-danger-border); border-radius: var(--radius-sm); color: var(--color-danger); font-size: var(--text-xs); }
 .workspace-organization-error-desktop { margin-bottom: calc(-1 * var(--space-1)); }
-.workspace-context { position: sticky; top: 70px; z-index: 30; padding-top: var(--space-3); background: linear-gradient(var(--color-canvas) 75%, transparent); }
-:global(.workspace-shell-root [id]) { scroll-margin-top: 145px; }
+.workspace-context { padding-top: var(--space-3); background: linear-gradient(var(--color-canvas) 75%, transparent); }
+:global(.workspace-shell-root [id]) { scroll-margin-top: calc(var(--workspace-topbar-height) + var(--workspace-anchor-gap)); }
 .workspace-breadcrumbs { padding-bottom: var(--space-2); }
 .workspace-breadcrumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none; color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-breadcrumbs li { display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -370,11 +399,10 @@ onMounted(() => {
   .workspace-control-label { display: none; }
 }
 @media (max-width: 760px) {
+  .workspace-shell-root { --workspace-topbar-height: 62px; --workspace-anchor-gap: 63px; }
   .workspace-topbar-inner { display: flex; min-height: 62px; }
   .workspace-primary-nav, .workspace-desktop-controls { display: none; }
   .workspace-menu-toggle { display: inline-flex; }
-  .workspace-context { top: 62px; }
-  :global(.workspace-shell-root [id]) { scroll-margin-top: 125px; }
   .workspace-tournament-nav { align-items: stretch; flex-direction: column; gap: var(--space-2); }
   .workspace-tournament-heading { min-width: 0; }
   .workspace-tournament-links { display: none; }
