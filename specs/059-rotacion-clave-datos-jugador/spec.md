@@ -1,6 +1,10 @@
 # Spec 059 — Rotación de la clave de datos de jugador
 
-Estado: borrador. Pendiente de aclaraciones y aprobación del usuario.
+Estado: borrador. Pendiente de aprobación del usuario.
+
+## Decisiones del usuario (2026-12-03)
+
+El usuario respondió «Todas (a)» a DA-1–DA-5. Las decisiones se incorporan en RF-002 (alcance), RF-005 (ventana de mantenimiento), RF-006 (convivencia y retirada), RF-001 (ejecución) y RNF-004 (copias), respectivamente.
 
 ## Contexto y objetivo
 
@@ -25,7 +29,7 @@ La [spec 002](../002-cifrado-fecha-nacimiento/spec.md) protegió la fecha de nac
 
 ## Roles y visibilidad
 
-- **Operación autorizada:** ejecuta y comprueba la rotación según DA-4. El resultado operativo no incluye datos personales ni secretos.
+- **Operación de infraestructura:** solo el personal autorizado ejecuta y comprueba la rotación mediante una CLI restringida, siguiendo un runbook. El resultado operativo no incluye datos personales ni secretos.
 - **Miembros y administradores de organización:** conservan sus permisos actuales, solo para su organización. No pueden ejecutar la rotación ni consultar fechas o documentos de forma general.
 - **Administración de plataforma:** su rol no concede acceso a claves, exportaciones de jugadores ni facultad para rotar.
 - **Titular o representante:** conserva la entrega privada autorizada de la 055. **Público:** sin nuevos campos ni acciones.
@@ -39,53 +43,49 @@ La [spec 002](../002-cifrado-fecha-nacimiento/spec.md) protegió la fecha de nac
 ## Definiciones
 
 - **Recifrado:** volver a proteger el mismo valor con la clave nueva. Para los documentos incluye mantener la deduplicación al cambiar el HMAC.
-- **Retirada de una clave:** dejar de necesitarla en el servicio activo. El acceso excepcional para restaurar copias y el momento de su eliminación definitiva se deciden por separado (DA-3 y DA-5).
+- **Retirada de una clave:** dejar de necesitarla en el servicio activo. No implica eliminar de inmediato la clave custodiada para restaurar copias sujetas a retención.
 
 ## Requisitos funcionales
 
-- **RF-001.** CUANDO una persona autorizada inicie una rotación, EL SISTEMA comprobará que dispone del material de clave requerido para el alcance aprobado y rechazará el inicio si no puede verificarlo con los datos conservados, sin alterar esos datos. Una base sin valores que recifrar no se presentará como prueba de que la clave anterior sea correcta.
-- **RF-002.** CUANDO se complete la rotación de `PLAYER_DATA_KEY`, EL SISTEMA conservará los valores originales de los documentos y fechas no nulos bajo la nueva clave y preservará los nulos, los identificadores de jugador, la edad derivada y el historial deportivo. Los otros datos cifrados se tratarán según DA-1.
+- **RF-001.** CUANDO el personal autorizado de infraestructura inicie la rotación mediante la CLI restringida y siguiendo el runbook, EL SISTEMA comprobará que dispone de la clave actual y de su sustituta y rechazará el inicio si no puede verificarlo con los datos conservados, sin alterar esos datos. Una base sin valores que recifrar no se presentará como prueba de que la clave anterior sea correcta.
+- **RF-002.** CUANDO se complete la rotación de `PLAYER_DATA_KEY`, EL SISTEMA conservará los valores originales de los documentos y fechas no nulos bajo la nueva clave y preservará los nulos, los identificadores de jugador, la edad derivada y el historial deportivo. Recalculará el HMAC del documento con la nueva clave y recifrará el correo de entrega aún conservado de la 055 en la misma operación. No rotará las claves de TOTP ni de webhooks.
 - **RF-003.** CUANDO se registre o importe un documento ya existente para la misma organización, tipo y país emisor, EL SISTEMA conservará la unicidad y reutilizará al mismo jugador cuando el flujo esté disponible. La rotación no permitirá que una organización deduzca o cambie registros de otra.
 - **RF-004.** MIENTRAS se permita la entrega privada de un expediente de jugador, EL SISTEMA conservará las comprobaciones de autorización, vigencia y organización de la 055, y devolverá los mismos datos protegidos al destinatario autorizado. La rotación no ampliará el acceso por ninguna otra vía.
-- **RF-005.** SI la rotación se interrumpe, falla la verificación o hay valores que no se pueden descifrar, ENTONCES EL SISTEMA no declarará completada la operación ni habilitará la retirada de la clave de la que aún dependan esos valores. Permitirá recuperar o continuar la operación de acuerdo con DA-2 y DA-3, sin introducir duplicados ni reponer datos borrados.
-- **RF-006.** CUANDO se solicite retirar la clave anterior del servicio activo, EL SISTEMA exigirá evidencia de que ningún dato ni operación en el alcance activo depende de ella y distinguirá esa retirada de la disposición de copias y claves custodiadas para recuperación (DA-5).
+- **RF-005.** MIENTRAS dure la ventana de mantenimiento, EL SISTEMA mantendrá cerrados los flujos que leen o escriben los datos afectados. SI la rotación se interrumpe, falla la verificación o hay valores que no se pueden descifrar, ENTONCES EL SISTEMA no declarará la operación completada ni reabrirá esos flujos hasta verificar un estado consistente. Permitirá recuperar o continuar sin introducir duplicados ni reponer datos borrados.
+- **RF-006.** EL SISTEMA usará una sola clave en el servicio activo. Ambas claves estarán disponibles conjuntamente solo para la intervención autorizada. CUANDO se solicite retirar la clave anterior del servicio activo, EL SISTEMA exigirá evidencia de que ningún dato ni operación activa depende de ella antes de reabrir los flujos afectados. La custodia para restaurar copias se rige por RNF-004.
 
 ## Requisitos no funcionales
 
 - **RNF-001 (mínimo privilegio).** La rotación no concede lectura directa a `bracket_app`, no añade privilegios para saltarse RLS al rol de aplicación y no cambia los permisos de usuarios, organizaciones ni plataforma.
 - **RNF-002 (confidencialidad).** Las claves y los datos en claro no salen en logs operativos, errores, auditoría, métricas ni ficheros intermedios. El registro operativo identifica la ejecución, su resultado y los recuentos de comprobación sin datos de jugadores ni material de clave.
 - **RNF-003 (integridad y compatibilidad).** No se modifica ninguna migración aplicada ni el historial deportivo. No cambian los contratos públicos ni se amplían las proyecciones; cualquier cambio de esquema respeta la constitución y se verifica sobre volúmenes nuevos y ya migrados.
-- **RNF-004 (verificación).** El corte se comprueba con datos ficticios, incluidas interrupciones y una restauración aislada de las copias que se decida conservar. Una copia que no se puede restaurar no cuenta como evidencia de recuperación. El alcance de la interrupción permitida se decide en DA-2.
+- **RNF-004 (verificación).** El corte se comprueba con datos ficticios, incluidas interrupciones. Se catalogan y aíslan las copias anteriores a la 017 y las copias cifradas que necesitan claves antiguas. Las copias y el acceso a las claves necesarias para restaurarlas se conservan solo por la retención aplicable. Se prueba la restauración en aislamiento antes de darla por viable, sin reintroducir fechas en claro en el servicio activo.
 
 ## Datos personales y privacidad
 
-Intervienen la fecha completa y el número de documento; también el correo de entrega si corresponde según DA-1. Los valores se usan en claro solo dentro de la operación protegida que los necesita. No se amplía la entrega privada, no se altera la caducidad de expedientes ni se publica ningún campo adicional. Se mantienen la minimización de la proyección pública, las reglas de consentimiento de fotos y los efectos de anonimización. Las copias anteriores a la 017 se tratan como potencialmente portadoras de fechas en claro aunque la base activa ya no tenga esa columna.
+Intervienen la fecha completa, el número de documento y el correo de entrega aún conservado de la 055. Los valores se usan en claro solo dentro de la operación protegida que los necesita. No se amplía la entrega privada, no se altera la caducidad de expedientes ni se publica ningún campo adicional. Se mantienen la minimización de la proyección pública, las reglas de consentimiento de fotos y los efectos de anonimización. Las copias anteriores a la 017 se tratan como potencialmente portadoras de fechas en claro aunque la base activa ya no tenga esa columna.
 
 ## Casos límite
 
 - Base vacía, jugador anonimizado o correo ya purgado: no se crean nuevos valores ni se intenta completar datos borrados.
 - Clave incorrecta, texto cifrado no válido o HMAC que no coincide con un documento: el resultado distingue el fallo de una rotación completa sin mostrar los datos afectados.
-- Mismo documento en dos organizaciones, o alta simultánea con el cambio de clave: no se cruzan organizaciones ni se crea un jugador duplicado en la misma organización.
+- Mismo documento en dos organizaciones, o alta intentada durante la ventana: no se cruzan organizaciones; el alta no se ejecuta durante el corte y, tras reabrir, no duplica al jugador de la misma organización.
 - Expediente que vence o se revoca durante la operación: no se prolonga ni se reactiva. Una descarga autorizada que esté disponible no devuelve un documento incompleto por el cambio de clave.
-- Reinicio a mitad del cambio y copia posterior al cifrado que requiere una clave anterior: se comprueba la recuperación según DA-2, DA-3 y DA-5; no se asume que basta con cambiar la configuración.
+- Reinicio a mitad del cambio y copia posterior al cifrado que requiere una clave anterior: se comprueba la recuperación sin reabrir los flujos afectados antes de verificar el estado, y toda restauración de copia se comprueba en aislamiento; no se asume que basta con cambiar la configuración.
 
 ## Fuera de alcance
 
 - Editar datos personales, modificar el cálculo de edad, ampliar el acceso ordinario a datos o corregir actas.
 - Cambiar JWT, CSRF, contraseñas, secretos de firma individuales de webhooks o credenciales de infraestructura.
-- Dar por aprobados un mecanismo, una ventana, una política de retirada o un plazo de retención. La compatibilidad con TOTP y webhooks como claves de cifrado separadas se decide en DA-1.
+- Rotar `TOTP_SECRET_KEY` o `WEBHOOK_SECRET_KEY`, ni fijar plazos nuevos de retención para las copias.
 
 ## Criterios de finalización
 
-1. Los datos no nulos de jugador en alcance se recuperan con la protección nueva y mantienen exactamente sus valores; los nulos quedan nulos. Se acredita el tratamiento aprobado del correo de la 055 y, si corresponde, de otras claves.
+1. Los datos no nulos de jugador en alcance se recuperan con la protección nueva y mantienen exactamente sus valores; los nulos quedan nulos. El correo conservado de la 055 también se recupera con la clave nueva y mantiene su valor; el HMAC nuevo conserva la deduplicación.
 2. El alta y la importación de un documento previo reutilizan su jugador; la prueba cruza dos organizaciones sin fuga y confirma que siguen sin poder leer las columnas cifradas directamente.
 3. La 055 entrega los datos correctos en un expediente vigente y rechaza los casos vencidos, revocados o ajenos. No hay secretos o datos en salidas operativas.
-4. Una interrupción controlada y una clave incorrecta no se notifican como éxito; se acredita la recuperación y la verificación previa a la retirada. Se valida aisladamente la recuperación de las copias conservadas según DA-5.
+4. Una interrupción controlada y una clave incorrecta no se notifican como éxito; se acredita la recuperación y la verificación previa a la retirada. Se verifica que los flujos afectados no abren antes de comprobar la clave activa, y que el inventario, aislamiento, retención y prueba de restauración cumplen RNF-004.
 
 ## Dudas abiertas
 
-- **DA-1. [NECESITA ACLARACIÓN] Alcance de las claves.** (a) Rotar solo `PLAYER_DATA_KEY`: recifrar documentos y fechas, actualizar HMAC y tratar el correo conservado de la 055 en la misma operación; (b) rotar primero documentos, fechas y HMAC, y tratar el correo de la 055 en una fase separada manteniendo la dependencia de la clave anterior hasta resolverlo; (c) incluir también `TOTP_SECRET_KEY` y `WEBHOOK_SECRET_KEY` en la entrega, cada una con su propia rotación. **Recomendación: (a)**, porque cubre todos los usos de la clave afectada sin acoplar secretos independientes.
-- **DA-2. [NECESITA ACLARACIÓN] Disponibilidad durante el corte.** (a) Ventana de mantenimiento para los flujos que leen o escriben los datos afectados; (b) rotación en caliente con lecturas y escrituras disponibles durante todo el proceso; (c) recifrado en segundo plano con una pausa breve de escrituras durante el corte final. **Recomendación: (a)**, porque reduce el riesgo de cambiar el HMAC mientras se registran jugadores.
-- **DA-3. [NECESITA ACLARACIÓN] Convivencia y retirada en el servicio activo.** (a) Una sola clave activa; ambas disponibles solo durante la intervención autorizada, sin reabrir los flujos afectados hasta la verificación; (b) clave nueva para escrituras y clave anterior admitida temporalmente para valores históricos, con retirada tras verificar el recifrado; (c) mantener varias generaciones habilitadas en el servicio hasta un retiro programado, incluso después del primer recifrado. **Recomendación: (a)** junto con DA-2(a), para minimizar la exposición de la clave anterior. DA-2(b) necesita una convivencia compatible, no DA-3(a).
-- **DA-4. [NECESITA ACLARACIÓN] Quién opera y cómo.** (a) Operación de infraestructura inicia una CLI restringida y sigue un runbook; (b) operación ejecuta pasos manuales revisados en un runbook, sin CLI específica; (c) operación aprueba y ejecuta mediante una tarea de infraestructura controlada, sin acceso desde Workspace ni Administración. **Recomendación: (a)**, para repetir las mismas comprobaciones sin convertir la rotación en una facultad de producto.
-- **DA-5. [NECESITA ACLARACIÓN] Backups y snapshots.** (a) Inventariar y aislar copias previas a la 017 y copias cifradas que requieran claves antiguas, conservarlas solo por la retención aplicable y probar la restauración en aislamiento; (b) sustituir copias antiguas cuando esté permitido por copias nuevas verificadas y retirar las anteriores de forma controlada; (c) conservar las copias existentes sin modificarlas hasta su vencimiento, con controles reforzados, segregación y comprobación aislada previa a cualquier recuperación. Ninguna opción reintroduce la fecha en claro en el servicio ni autoriza borrar copias sujetas a retención obligatoria. **Recomendación: (a)**, porque distingue qué copia puede contener texto claro de cuál necesita una clave antigua, sin asumir que se puede eliminar de inmediato.
+Ninguna.
