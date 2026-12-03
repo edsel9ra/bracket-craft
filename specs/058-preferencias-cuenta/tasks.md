@@ -21,8 +21,9 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en 
 - [x] **T4. Separar preferencias locales y de cuenta, y proteger la presentación pública.** RF-001, RF-004–RF-005, RF-009; RNF-002–RNF-004.
   - Hecho cuando: `cd frontend && node --test --experimental-strip-types tests/account-preferences-resolution.test.ts` verifica precedencia por campo, defaults/valores inválidos, cambio local independiente, Sistema por dispositivo y primer render público sin datos de cuenta; `pnpm test` mantiene los contratos de la 032.
   - Evidencia: `ERR_MODULE_NOT_FOUND` → `ℹ pass 18`, `ℹ fail 0` con resolución, regresiones de tema y Privacidad.
-- [ ] **T5. Integrar carga y guardado con el ciclo de sesión.** RF-003–RF-008; RNF-001–RNF-002, RNF-004.
+- [x] **T5. Integrar carga y guardado con el ciclo de sesión.** RF-003–RF-008; RNF-001–RNF-002, RNF-004.
   - Hecho cuando: `cd frontend && node --test --experimental-strip-types tests/account-preferences-session.test.ts` prueba API vía `useApi`, entrada/restauración, recarga/reapertura, ausencia de peticiones públicas y de sincronización por foco/cambio de organización, vencimiento con reloj simulado, 401, cuenta alterna, respuestas obsoletas, guardado parcial y error/reintento sin mutar lo local. La lectura demorada o fallida no impide navegación ni autenticación.
+  - Evidencia: `ERR_MODULE_NOT_FOUND` → `ℹ pass 4`, `ℹ fail 0` con transporte y reloj controlados.
 - [ ] **T6. Añadir «Preferencias» en Cuenta y adaptar los selectores existentes.** RF-001–RF-003, RF-005, RF-008–RF-009; RNF-002–RNF-004.
   - Hecho cuando: `cd frontend && node --test --experimental-strip-types tests/account-preferences-page.test.ts` comprueba ruta accesible sin membresía, entradas de escritorio y móvil, cuenta sin valor guardado, confirmación y ámbito visibles, guardado por campo, estados y errores ES/EN, y que los selectores públicos no guardan en la cuenta. `pnpm run lint`, `pnpm run typecheck`, `pnpm test` y `pnpm run build` pasan.
 - [ ] **T7. Verificar sincronización y separación pública en un proyecto E2E existente.** RF-001–RF-009; RNF-001–RNF-004.

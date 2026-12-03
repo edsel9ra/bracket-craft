@@ -6,6 +6,7 @@ import { describeTheme } from '~/utils/theme';
 const route = useRoute();
 const { publicView } = usePreferencePresentation();
 watch(() => route.path, (path) => { publicView.value = isPublicPreferencesRoute(path); }, { immediate: true, flush: 'sync' });
+if (import.meta.client) startAccountPreferences();
 const { preference } = useTheme();
 useHead(() => describeTheme(preference.value));
 const { locale, t } = useI18n();
