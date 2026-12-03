@@ -91,8 +91,8 @@ No sustituye una auditoría de accesibilidad completa, SMTP real, login producti
 - Sintaxis de migrate/healthcheck: salida 0. Versiones: **OK: Python 3.14, Node 24 y pnpm 12.12.1 coinciden en las fuentes verificadas**; **OK: Docker Compose 5.6.1 >= 2.24.4**.
 - Compose dev y merge prod con dummy: salida 0, estructura y contrato de siete servicios/51 variables OK en ambos perfiles. **OK: self-test del contrato de configuración**.
 
-Son comprobaciones locales. No se ha abierto un PR: los jobs remotos y la aceptación humana son requisitos pendientes del cierre formal T55, no se dan por verdes ni por aceptados.
+Son comprobaciones locales. Por separado, el CI remoto del #73 registró `7 passed, 0 failed, 0 pending, 0 skipped`. El usuario aceptó la implementación el 2026-12-03 («Las doy por aceptadas»). Con ambas evidencias se cierra T55.
 
 ## Límites
 
-La fixture de plataforma no requiere una cuenta sembrada: no se modifica el seed ni se amplían grants de plataforma. Las pruebas PostgreSQL crean sus actores y autorizaciones aislados y comprueban las dos auditorías. La aceptación humana y los jobs remotos del futuro PR no se infieren de resultados locales.
+La fixture de plataforma no requiere una cuenta sembrada: no se modifica el seed ni se amplían grants de plataforma. Las pruebas PostgreSQL crean sus actores y autorizaciones aislados y comprueban las dos auditorías.
