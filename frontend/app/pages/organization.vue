@@ -91,6 +91,7 @@ onMounted(() => {
       <p class="eyebrow">Bracket Craft</p>
       <h1 id="organization-title" ref="titleElement" tabindex="-1">{{ t('organization.title') }}</h1>
       <p class="organization-copy">{{ t('organization.description') }}</p>
+      <NuxtLink to="/account/preferences">{{ t('preferences.title') }}</NuxtLink>
       <NuxtLink to="/account/totp">{{ t('totp.account') }}</NuxtLink>
       <NuxtLink to="/account/privacy">{{ t('privacy.title') }}</NuxtLink>
 

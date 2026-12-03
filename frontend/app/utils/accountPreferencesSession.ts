@@ -12,7 +12,7 @@ type Transport = {
   schedule: (run: () => void, delay: number) => () => void;
 };
 
-function readResponse(value: unknown) {
+function readResponse(value: unknown): (AccountPreferences & { user_id: string; session_remaining_ms: number }) | null {
   if (!value || typeof value !== 'object') return null;
   const { user_id, theme, locale, session_remaining_ms } = value as Record<string, unknown>;
   if (typeof user_id !== 'string' || (theme !== null && !isThemePreference(theme))

@@ -1,16 +1,30 @@
 <script setup lang="ts">
-const props = withDefaults(defineProps<{ inline?: boolean; id?: string }>(), { inline: false, id: 'language-select' });
+const props = withDefaults(defineProps<{ inline?: boolean; id?: string; localOnly?: boolean }>(), { inline: false, id: 'language-select', localOnly: false });
 
-const { locale, t, setLocale } = useI18n();
+const { locale, localLocale, t, setLocale } = useI18n();
+const { account, pending, error, saveChoice, retryChoice } = usePreferenceSelector('locale', () => props.localOnly);
+const selected = computed(() => props.localOnly ? localLocale.value : locale.value);
+const label = computed(() => account.value ? t('preferences.scoped', { field: t('language.label') }) : t('language.label'));
+
+function change(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  const value = select.value;
+  if (value !== 'es' && value !== 'en') return;
+  if (!account.value) { setLocale(value); return; }
+  select.value = selected.value;
+  void saveChoice(value);
+}
 </script>
 
 <template>
   <div class="language-switcher" :class="{ 'language-switcher-inline': props.inline }">
-    <label :for="props.id">{{ t('language.label') }}</label>
-    <select :id="props.id" :value="locale" :aria-label="t('language.label')" @change="setLocale(($event.target as HTMLSelectElement).value as 'es' | 'en')">
-      <option value="es">{{ t('language.es') }}</option>
-      <option value="en">{{ t('language.en') }}</option>
+    <label :for="props.id">{{ label }}</label>
+    <select :id="props.id" :value="selected" :aria-label="label" :title="t(account ? 'preferences.account' : 'preferences.browser')" :aria-busy="pending || undefined" @change="change">
+      <option value="es" :selected="selected === 'es'">{{ t('language.es') }}</option>
+      <option value="en" :selected="selected === 'en'">{{ t('language.en') }}</option>
     </select>
+    <span v-if="error" role="alert">{{ t(`preferences.${error}`) }}</span>
+    <button v-if="error === 'failed'" type="button" @click="retryChoice">{{ t('common.retry') }}</button>
   </div>
 </template>
 

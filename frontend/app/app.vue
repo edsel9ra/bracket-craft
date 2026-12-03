@@ -22,7 +22,7 @@ const isWorkspaceRoute = computed(() => (
 <template>
   <a class="skip-link" href="#main-content">{{ t('common.skip') }}</a>
   <nav v-if="!isWorkspaceRoute" :aria-label="t('common.preferencesNavigation')">
-    <PublicPreferences />
+    <PublicPreferences :local-only="publicView" />
   </nav>
   <NuxtLoadingIndicator color="var(--color-accent)" :height="3" :throttle="160" />
   <NuxtPage :transition="{ name: 'page', mode: 'out-in' }" />

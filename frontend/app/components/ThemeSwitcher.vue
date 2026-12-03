@@ -1,17 +1,30 @@
 <script setup lang="ts">
-const props = withDefaults(defineProps<{ inline?: boolean }>(), { inline: false });
+const props = withDefaults(defineProps<{ inline?: boolean; localOnly?: boolean }>(), { inline: false, localOnly: false });
 const id = useId();
 const { t } = useI18n();
-const { preference, setTheme } = useTheme();
+const { preference, localTheme, setTheme } = useTheme();
+const { account, pending, error, saveChoice, retryChoice } = usePreferenceSelector('theme', () => props.localOnly);
 const choices = ['dark', 'light', 'system'] as const;
+const selected = computed(() => props.localOnly ? localTheme.value : preference.value);
+const label = computed(() => account.value ? t('preferences.scoped', { field: t('theme.label') }) : t('theme.label'));
+
+function change(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  if (!account.value) { setTheme(select.value); return; }
+  const value = select.value;
+  select.value = selected.value;
+  void saveChoice(value);
+}
 </script>
 
 <template>
   <div class="theme-switcher" :class="{ 'theme-switcher-inline': props.inline }">
-    <label :for="id">{{ t('theme.label') }}</label>
-    <select :id="id" :value="preference" :aria-label="t('theme.label')" @change="setTheme(($event.target as HTMLSelectElement).value)">
-      <option v-for="choice in choices" :key="choice" :value="choice" :selected="preference === choice">{{ t(`theme.${choice}`) }}</option>
+    <label :for="id">{{ label }}</label>
+    <select :id="id" :value="selected" :aria-label="label" :title="t(account ? 'preferences.account' : 'preferences.browser')" :aria-busy="pending || undefined" @change="change">
+      <option v-for="choice in choices" :key="choice" :value="choice" :selected="selected === choice">{{ t(`theme.${choice}`) }}</option>
     </select>
+    <span v-if="error" role="alert">{{ t(`preferences.${error}`) }}</span>
+    <button v-if="error === 'failed'" type="button" @click="retryChoice">{{ t('common.retry') }}</button>
   </div>
 </template>
 
