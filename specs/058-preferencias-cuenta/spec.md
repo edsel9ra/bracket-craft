@@ -1,6 +1,6 @@
 # Spec 058 — Tema y preferencias sincronizados con la cuenta (F23)
 
-Estado: borrador (2026-12-02). Clarificado; pendiente de aprobación.
+Estado: aprobada el 2026-12-03 («Apruebo la spec 058»). Plan y tareas pendientes de aprobación.
 
 ## Decisiones del usuario (2026-12-02)
 
@@ -85,4 +85,4 @@ La 032 definió las preferencias de presentación como locales, no como atributo
 
 ## Dudas abiertas
 
-Ninguna. Falta la aprobación explícita de la spec.
+Ninguna.
