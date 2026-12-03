@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { assertNoDocumentOverflow } from './publicPolishChecks.ts';
 import { assertTheme, auditTheme, chooseTheme, waitThemeHydration } from './themeChecks.ts';
 import { installThemeFixtures, openThemeWorkspace } from './themeFixtures.ts';
 
@@ -30,5 +31,29 @@ for (const width of [1440, 390, 800]) test(`Workspace ${width}: selector, cookie
   expect((await context.cookies()).find(cookie => cookie.name === 'bc_user_id')?.value).toBe(user);
   await chooseTheme(page, 'system');
   for (const colorScheme of ['dark', 'light'] as const) { await page.emulateMedia({ colorScheme }); await assertTheme(page, 'system', colorScheme); }
-  if (width === 390) await page.locator('.workspace-menu-toggle').click();
+  if (width === 390) {
+    let accountTheme = 'light';
+    await page.route('**/api/v1/account/preferences', route => route.fulfill({
+      json: { user_id: user, theme: accountTheme, locale: 'en', session_remaining_ms: 60_000 },
+      headers: { 'Access-Control-Allow-Origin': route.request().headers()['origin'] ?? '*', 'Access-Control-Allow-Credentials': 'true' },
+    }));
+    for (const theme of ['light', 'dark'] as const) {
+      accountTheme = theme;
+      await page.reload();
+      await waitThemeHydration(page);
+      await assertTheme(page, theme, theme);
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await page.locator('.workspace-menu-toggle').click();
+      const menu = page.locator('#workspace-mobile-menu');
+      await assertNoDocumentOverflow(page);
+      for (const name of ['Language · Account', 'Theme · Account']) {
+        const selector = menu.getByRole('combobox', { name, exact: true });
+        await expect(selector).toBeVisible();
+        const box = await selector.boundingBox();
+        expect(box).not.toBeNull();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      }
+    }
+  }
 });

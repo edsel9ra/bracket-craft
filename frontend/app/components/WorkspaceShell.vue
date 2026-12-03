@@ -337,7 +337,7 @@ onMounted(() => {
 .workspace-mobile-link { padding: var(--space-3) var(--space-3); border-radius: var(--radius-sm); color: var(--color-muted); font-size: var(--text-md); text-decoration: none; }
 .workspace-mobile-link:hover, .workspace-mobile-link[aria-current='page'] { background: color-mix(in srgb, var(--color-accent) 8%, transparent); color: var(--color-accent); }
 .workspace-mobile-controls { display: grid; gap: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
-.workspace-mobile-preferences { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.workspace-mobile-preferences { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .workspace-mobile-preferences :deep(.language-switcher-inline label) { display: inline; }
 .workspace-mobile-organization { display: grid; gap: var(--space-2); color: var(--color-muted); font-size: var(--text-xs); }
 .workspace-mobile-organization span { letter-spacing: 0.08em; text-transform: uppercase; }
