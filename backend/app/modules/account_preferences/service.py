@@ -13,6 +13,7 @@ async def account_preferences(
     db: AsyncSession,
     user_id: UUID,
     session_id: UUID,
+    token_expires_at: datetime,
     update: UpdateAccountPreferences | None = None,
 ) -> AccountPreferences:
     params = {"session_id": session_id}
@@ -31,7 +32,7 @@ async def account_preferences(
         if row is None:
             raise HTTPException(401, detail="Sesión no válida")
 
-    remaining = row["expires_at"] - datetime.now(UTC)
+    remaining = min(row["expires_at"], token_expires_at) - datetime.now(UTC)
     return AccountPreferences(
         user_id=user_id,
         theme=row["theme"],

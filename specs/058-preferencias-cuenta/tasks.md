@@ -14,6 +14,7 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en 
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_account_preferences.py tests/test_request_schema_strictness.py tests/test_auth_login.py tests/test_totp_login.py tests/test_totp_role_gates.py` verifica respuestas 200/401/403/409/422, vigencia restante, CSRF, respuestas no cacheables, mismatch del titular y ningún acceso cruzado ni bypass de acceso. `ruff check app tests`, `bandit -r app -ll`, `python -m compileall -q app` y `pytest -q` pasan.
 
   - Evidencia: `2 failed` con 404 antes de registrar la ruta → `318 passed in 25.57s` en las pruebas focalizadas con PostgreSQL 17 y `bracket_app`; Ruff, Bandit y compileall terminaron con código 0.
+  - Revisión #169 (RF-007): GET y PATCH acotan la vigencia al primero de los vencimientos del JWT y de la sesión en BD. Con un JWT de 30 s y una sesión de 1 h, antes: `2 failed` (la API devolvía casi 1 h por cookie y por Bearer); después: `320 passed in 32.81s` en las pruebas focalizadas.
 
 ## Bloque B — frontend, E2E y documentación
 

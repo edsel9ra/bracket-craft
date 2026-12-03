@@ -1,5 +1,7 @@
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.engine import make_url
@@ -7,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.security import create_access_token
+from app.core.security import create_access_token, decode_access_token_claims
 from app.main import api
 from db_helpers import application_database_url
 from migration_helpers import throwaway_database
@@ -99,3 +101,25 @@ async def test_preferences_reject_invalid_csrf_session_payload_and_stale_account
     private(await client.get(PATH), 401)
     private(await client.patch(PATH, json={**valid, "expected_user_id": str(other[0])}), 401)
     assert await admin.fetchval("SELECT count(*) FROM account_preferences") == 0
+
+
+@pytest.mark.parametrize("transport", ["cookie", "bearer"])
+async def test_preferences_remaining_time_is_capped_by_access_token(preferences_client, transport):
+    client, _, _, owner = preferences_client
+    settings = get_settings()
+    authenticate(client, owner)
+    claims = decode_access_token_claims(client.cookies[settings.auth_cookie_name])
+    claims["exp"] = datetime.now(UTC) + timedelta(seconds=30)
+    short_token = jwt.encode(claims, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    if transport == "bearer":
+        client.headers["Authorization"] = f"Bearer {short_token}"
+    else:
+        client.cookies.set(settings.auth_cookie_name, short_token)
+
+    loaded = private(await client.get(PATH), 200)
+    assert 0 < loaded["session_remaining_ms"] <= 30_000
+    csrf = await client.get("/api/v1/auth/csrf")
+    client.headers["X-CSRF-Token"] = csrf.headers["X-CSRF-Token"]
+    saved = private(await client.patch(PATH, json={"expected_user_id": str(owner[0]), "theme": "light"}), 200)
+    assert saved["theme"] == "light"
+    assert 0 < saved["session_remaining_ms"] <= loaded["session_remaining_ms"]
