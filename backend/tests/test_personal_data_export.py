@@ -38,6 +38,32 @@ async def test_account_export_checks_authorization_and_uses_only_own_fields(data
             assert await db.fetchval(read, SESSION_A, case) is None
 
 
+async def test_account_export_only_includes_saved_preferences(database_admin_url):
+    async with throwaway_database(database_admin_url, last=78) as db:
+        await db.execute(SEED_SQL)
+        await db.execute("""
+            INSERT INTO account_preferences (user_id, theme, locale)
+            SELECT id, 'dark', 'es' FROM users WHERE email = 'google@example.test'
+        """)
+        async with db.transaction():
+            await db.execute("SET LOCAL ROLE bracket_app")
+            await db.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
+            case = await db.fetchval("SELECT privacy_open_account($1, 'export')", SESSION_A)
+            assert await db.fetchval(
+                "SELECT privacy_confirm_account($1, $2, 'export', $3, NULL)", SESSION_A, case, OLD_HASH,
+            )
+            query = "SELECT privacy_export_account($1, $2)"
+            empty = json.loads(await db.fetchval(query, SESSION_A, case))
+            assert empty["schema_version"] == 1
+            assert "preferences" not in empty["account"]
+            await db.fetchrow("SELECT * FROM write_account_preferences($1, 'system', NULL)", SESSION_A)
+            partial = json.loads(await db.fetchval(query, SESSION_A, case))
+            assert partial["account"]["preferences"] == {"theme": "system"}
+            await db.fetchrow("SELECT * FROM write_account_preferences($1, NULL, 'en')", SESSION_A)
+            complete = json.loads(await db.fetchval(query, SESSION_A, case))
+            assert complete["account"]["preferences"] == {"theme": "system", "locale": "en"}
+
+
 @pytest.mark.parametrize("object_value", [None, b"invalid-image", b"\xff\xd8\xffphoto", StorageError("storage unavailable")])
 async def test_player_export_uses_zip_only_for_available_files(monkeypatch, object_value):
     storage = AsyncMock()

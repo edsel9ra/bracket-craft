@@ -1,6 +1,8 @@
+import { resolvePreferences } from '~/utils/accountPreferences';
 import { isThemePreference, normalizeTheme, THEME_COOKIE_NAME, THEME_COOKIE_OPTIONS, type ThemePreference } from '~/utils/theme';
 
 export function useTheme() {
+  const { effectiveAccount } = usePreferencePresentation();
   const preference = useState<ThemePreference>('bc-theme-preference', () => {
     const cookie = useCookie<unknown>(THEME_COOKIE_NAME, {
       ...THEME_COOKIE_OPTIONS,
@@ -23,5 +25,9 @@ export function useTheme() {
     return true;
   }
 
-  return { preference: computed(() => preference.value), setTheme };
+  return {
+    preference: computed(() => resolvePreferences({ theme: preference.value }, effectiveAccount.value).theme),
+    localTheme: computed(() => preference.value),
+    setTheme,
+  };
 }

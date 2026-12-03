@@ -2,12 +2,12 @@
 
 Barrido de comportamiento **puro** (sin base de datos, sin red, sin reloj; plan
 §4 y §7): recorre ``app.main.api``, deriva las operaciones con cuerpo JSON y las
-compara con el inventario literal de **75** operaciones (**64** modelos de
-primer nivel, con **23** anidados), excluyendo las **3** operaciones multipart.
+compara con el inventario literal de **76** operaciones (**65** modelos de
+primer nivel, con **24** anidados), excluyendo las **3** operaciones multipart.
 
 T4 convierte el barrido en la garantía completa: ``STRICT_MODELS`` deja de ser
 una lista escrita a mano y pasa a ser el **conjunto derivado** de los modelos
-alcanzables desde el barrido, recursivamente (**88**), y ese mismo conjunto es
+alcanzables desde el barrido, recursivamente (**89**), y ese mismo conjunto es
 el que se prueba —biyección con el inventario literal en ambos sentidos,
 bandera ``extra="forbid"`` y rechazo ``extra_forbidden`` con el valor
 conservado solo dentro del error de Pydantic—. Tres salvaguardas fallan con
@@ -43,6 +43,7 @@ from app.core.platform import PlatformContext, get_platform_context
 from app.core.security import get_current_user_id, get_session_id
 from app.core.tenancy import AuthContext, get_auth_context
 from app.main import api
+from app.modules.account_preferences.schemas import UpdateAccountPreferences
 from app.modules.email_verification.schemas import EmailVerificationConfirmation
 from app.modules.personal_data.router import (
     AccountRequest,
@@ -142,6 +143,7 @@ from app.modules.tournaments.schemas import (
 # ---------------------------------------------------------------------------
 
 EXPECTED_OPERATIONS: list[tuple[str, str, str]] = [
+    ("PATCH", "/api/v1/account/preferences", "account_preferences.schemas.UpdateAccountPreferences"),
     ("PUT", "/api/v1/notification-preferences", "notifications.schemas.NotificationPreferences"),
     ("POST", "/api/v1/webhooks", "webhooks.schemas.CreateWebhookRequest"),
     ("PATCH", "/api/v1/webhooks/{webhook_id}", "webhooks.schemas.UpdateWebhookRequest"),
@@ -363,8 +365,8 @@ EXPECTED_NESTED_MODELS: set[str] = {
     "totp.schemas.TotpProof",
 }
 
-# Ancla literal de las 88 referencias alcanzables desde el inventario: las 64
-# de primer nivel (las de EXPECTED_OPERATIONS) más las 23 anidadas. Contra este
+# Ancla literal de las 89 referencias alcanzables desde el inventario: las 65
+# de primer nivel (las de EXPECTED_OPERATIONS) más las 24 anidadas. Contra este
 # conjunto se contrasta, en ambos sentidos, el conjunto **derivado** del barrido
 # (T4): la lista de modelos que se prueba no se escribe a mano.
 EXPECTED_MODEL_REFS: set[str] = (
@@ -374,6 +376,7 @@ EXPECTED_MODEL_REFS: set[str] = (
 # Cuerpos mínimos sintácticamente válidos, en mapa literal por modelo (plan §3):
 # sirven para inyectar la clave extra sin tocar el resto del cuerpo.
 MINIMAL_BODIES: dict[type[BaseModel], dict[str, Any]] = {
+    UpdateAccountPreferences: {"expected_user_id": "00000000-0000-4000-8000-000000000001", "theme": "system"},
     AppealBody: {"reason":"Recurso","represented_player_id":"00000000-0000-0000-0000-000000000001"},
     ProposalBody: {"reason":"Propuesta","proposed_action":"annul"},
     WithdrawalRequest: {"reason":"Retirada"},
@@ -801,9 +804,9 @@ STRICT_MODELS, TOP_LEVEL_MODELS = derive_strict_models()
 # ---------------------------------------------------------------------------
 
 
-def test_inventory_has_70_literal_operations():
-    assert len(EXPECTED_OPERATIONS) == 75
-    assert len(set(EXPECTED_OPERATIONS)) == 75
+def test_inventory_has_76_literal_operations():
+    assert len(EXPECTED_OPERATIONS) == 76
+    assert len(set(EXPECTED_OPERATIONS)) == 76
 
 
 def test_json_operations_match_the_literal_inventory():
@@ -817,22 +820,22 @@ def test_json_operations_match_the_literal_inventory():
     extra = sorted((actual - expected).elements())
     assert not missing and not extra, (
         "El barrido de app.main.api no coincide con el inventario literal de "
-        f"75 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
+        f"76 operaciones JSON. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 75
+    assert len(derived) == 76
 
 
-def test_inventory_declares_61_top_level_models():
+def test_inventory_declares_65_top_level_models():
     refs = {model for _, _, model in EXPECTED_OPERATIONS}
-    assert len(refs) == 64
+    assert len(refs) == 65
 
 
-def test_app_yields_64_top_level_and_24_nested_models():
+def test_app_yields_65_top_level_and_24_nested_models():
     operations = collect_json_body_operations(api)
     top_level = {model for _, _, model in operations}
     nested = collect_nested_models(top_level)
-    assert len(top_level) == 64, sorted(model_ref(m) for m in top_level)
+    assert len(top_level) == 65, sorted(model_ref(m) for m in top_level)
     assert len(nested) == 24, sorted(model_ref(m) for m in nested)
 
 
@@ -889,7 +892,7 @@ def test_json_operation_without_pydantic_model_fails_with_explicit_message():
 
 
 # ---------------------------------------------------------------------------
-# (b) Conjunto derivado de los 88 modelos: biyección, bandera y rechazo
+# (b) Conjunto derivado de los 89 modelos: biyección, bandera y rechazo
 # ---------------------------------------------------------------------------
 
 
@@ -897,7 +900,7 @@ def test_strict_models_are_exactly_the_86_models_of_the_literal_inventory():
     """T4: lo que se prueba es exactamente lo que sirve la app, y viceversa.
 
     El conjunto sale **del barrido** (no de una lista escrita a mano) y se
-    contrasta con las 88 referencias literales en ambos sentidos: un modelo o
+    contrasta con las 89 referencias literales en ambos sentidos: un modelo o
     una operación que aparezca sin entrada literal, o una entrada sin operación,
     falla aquí con mensaje explícito (RF-002, RF-005, RNF-001).
     """
@@ -907,11 +910,11 @@ def test_strict_models_are_exactly_the_86_models_of_the_literal_inventory():
     missing = sorted(EXPECTED_MODEL_REFS - derived_refs)
     extra = sorted(derived_refs - EXPECTED_MODEL_REFS)
     assert not missing and not extra, (
-        "El conjunto derivado del barrido no coincide con las 88 referencias "
+        "El conjunto derivado del barrido no coincide con las 89 referencias "
         f"del inventario literal. Faltan: {missing or 'ninguna'}; sobran: "
         f"{extra or 'ninguna'}."
     )
-    assert len(derived) == 88, f"el barrido deriva {len(derived)} modelos, no 88"
+    assert len(derived) == 89, f"el barrido deriva {len(derived)} modelos, no 89"
     assert derived == STRICT_MODELS, (
         "STRICT_MODELS (el conjunto que se parametriza) no es el derivado del "
         "barrido actual: la lista parametrizada quedó desactualizada."

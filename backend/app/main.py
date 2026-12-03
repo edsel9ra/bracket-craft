@@ -42,6 +42,7 @@ from app.core.realtime_registry import SocketRegistry
 from app.core.security import decode_access_token_claims
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.totp import TotpRequired
+from app.modules.account_preferences.router import PREFERENCES_PATH, router as account_preferences_router
 from app.modules.crests.errors import CrestError
 from app.modules.crests.router import router as crests_router
 from app.modules.email_verification.router import router as email_verification_router
@@ -1024,9 +1025,9 @@ async def csrf_and_request_size_middleware(request: Request, call_next):
 
 
 @api.middleware("http")
-async def totp_no_store(request: Request, call_next):
+async def private_account_no_store(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/v1/auth/totp/"):
+    if request.url.path.startswith("/api/v1/auth/totp/") or request.url.path.rstrip("/") == f"/api/v1{PREFERENCES_PATH}":
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1099,6 +1100,7 @@ api.include_router(password_router, prefix="/api/v1")
 api.include_router(email_verification_router, prefix="/api/v1")
 api.include_router(totp_router, prefix="/api/v1")
 api.include_router(personal_data_router, prefix="/api/v1")
+api.include_router(account_preferences_router, prefix="/api/v1")
 api.include_router(invitations_router, prefix="/api/v1")
 api.include_router(organizations_router, prefix="/api/v1")
 api.include_router(platform_router, prefix="/api/v1")

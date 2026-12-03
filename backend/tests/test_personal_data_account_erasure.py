@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 
 from migration_helpers import connect, throwaway_database
-from test_migration_062 import GOOGLE, LOCAL, OLD_HASH, SEED_SQL, SESSION_A
+from test_migration_062 import GOOGLE, LOCAL, OLD_HASH, SEED_SQL, SESSION_A, SESSION_B
 
 
 async def test_erasure_checks_snapshot_and_removes_only_account_data(database_admin_url):
@@ -28,6 +28,56 @@ async def test_erasure_checks_snapshot_and_removes_only_account_data(database_ad
         """, LOCAL) == (False, None, "Cuenta eliminada", None)
         assert not await db.fetchval("SELECT count(*) FROM user_sessions WHERE user_id = $1", LOCAL)
         assert not await db.fetchval("SELECT count(*) FROM users WHERE lower(email) = 'local@example.test'")
+
+
+async def test_erasure_removes_preferences_atomically_and_blocks_concurrent_save(database_admin_url):
+    async with throwaway_database(database_admin_url, last=78) as db:
+        await db.execute(SEED_SQL)
+        organization = await db.fetchval("""
+            INSERT INTO organizations (name, slug) VALUES ('Erasure League', 'erasure-league') RETURNING id
+        """)
+        await db.execute("INSERT INTO organization_users (organization_id, user_id) VALUES ($1, $2)",
+                         organization, LOCAL)
+        tournament_id = await db.fetchval("""
+            INSERT INTO tournaments (organization_id, name, season, start_date, status, current_draft_config)
+            VALUES ($1, 'Erasure Cup', '2026', DATE '2026-01-01', 'draft', '{}') RETURNING id
+        """, organization)
+        await db.execute("INSERT INTO account_preferences VALUES ($1, 'dark', 'es'), ($2, 'light', 'en')",
+                         LOCAL, GOOGLE)
+        tournament = await db.fetchrow("SELECT * FROM tournaments WHERE id = $1", tournament_id)
+        second = await connect(database_admin_url, await db.fetchval("SELECT current_database()"))
+        try:
+            async with second.transaction():
+                await second.execute("SET LOCAL ROLE bracket_app")
+                await second.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
+                async with db.transaction():
+                    await db.execute("SET LOCAL ROLE bracket_app")
+                    await db.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
+                    case = await db.fetchval("SELECT privacy_open_account($1, 'erasure')", SESSION_A)
+                    preview = await db.fetchval(
+                        "SELECT privacy_preview_erasure($1, $2) ->> 'confirmation'", SESSION_A, case,
+                    )
+                    erase = "SELECT privacy_erase_account($1, $2, $3, $4, NULL)"
+                    transaction = db.transaction()
+                    await transaction.start()
+                    assert await db.fetchval(erase, SESSION_A, case, preview, OLD_HASH)
+                    await transaction.rollback()
+                    assert (await db.fetchrow("SELECT * FROM read_account_preferences($1)", SESSION_A))["theme"] == "dark"
+                    assert await db.fetchval(erase, SESSION_A, case, preview, OLD_HASH)
+                    pending = asyncio.create_task(second.fetchrow(
+                        "SELECT * FROM write_account_preferences($1, 'system', NULL)", SESSION_B,
+                    ))
+                    async with asyncio.timeout(5):
+                        while not await db.fetchval("SELECT pg_backend_pid() = ANY(pg_blocking_pids($1))",
+                                                     second.get_server_pid()):
+                            assert not pending.done()
+                            await asyncio.sleep(0.01)
+                assert await asyncio.wait_for(pending, timeout=5) is None
+        finally:
+            await second.close()
+        rows = await db.fetch("SELECT user_id::text, theme, locale FROM account_preferences")
+        assert rows == [(GOOGLE, "light", "en")]
+        assert await db.fetchrow("SELECT * FROM tournaments WHERE id = $1", tournament_id) == tournament
 
 
 async def test_erasure_cannot_remove_last_active_owner(database_admin_url):
