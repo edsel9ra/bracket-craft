@@ -2,6 +2,8 @@
 
 Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los nombres de archivos de pruebas nuevos se introducen en la tarea indicada. Nunca ejecutar pruebas de escritura contra producción o bases compartidas.
 
+Cierre: T1–T8 completadas; implementación aceptada el 2026-12-03 («Acepto la 058»). Sin acreditar fusión ni despliegue productivo.
+
 ## Bloque A — BD y backend
 
 - [x] **T1. Crear el almacenamiento privado y el merge por campo en la 078.** RF-002, RF-003, RF-006–RF-008; RNF-001–RNF-002.
