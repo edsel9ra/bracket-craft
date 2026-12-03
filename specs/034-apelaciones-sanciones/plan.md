@@ -1,6 +1,6 @@
 # Plan 034 — Apelaciones y resoluciones de sanciones
 
-Fecha: 2026-11-12. Estado: **aprobado e implementado técnicamente en A–D**, incluidas C1–C5 tal como las aprobó el usuario el 2026-11-12. Desarrolla la spec 034 y la constitución 2.0.0, especialmente §3.6. Plan y tareas aprobados; gates locales y trazabilidad RF en [verificacion.md](verificacion.md). Cierre formal pendiente de CI remota y aceptación humana (T55), no de más código de producto.
+Fecha: 2026-11-12. Estado: **aprobado e implementado técnicamente en A–D**, incluidas C1–C5 tal como las aprobó el usuario el 2026-11-12. Desarrolla la spec 034 y la constitución 2.0.0, especialmente §3.6. Plan y tareas aprobados; gates locales y trazabilidad RF en [verificacion.md](verificacion.md). T55 cerrada con el CI del #73 y la aceptación del usuario el 2026-12-03.
 
 ## 1. Idea central y comprobación contra el código
 
