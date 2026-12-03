@@ -1,7 +1,6 @@
 import { normalizeOrganizationId, isSafeCsrfToken } from '~/utils/validation';
 
 const SAFE_RETRY_STATUS_CODES = [408, 425, 429, ...Array.from({ length: 100 }, (_, index) => 500 + index)];
-const CSRF_COOKIE_FALLBACKS = ['bc_csrf_token', 'csrf_token', 'XSRF-TOKEN'];
 
 function readCookieValue(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
@@ -16,6 +15,11 @@ function readCookieValue(cookieHeader: string | undefined, name: string): string
   }
 }
 
+function isCsrfRejection(error: unknown): boolean {
+  const failure = error as { statusCode?: number; data?: { detail?: unknown } } | null;
+  return failure?.statusCode === 403 && failure.data?.detail === 'Token CSRF inválido';
+}
+
 export function useApi() {
   const config = useRuntimeConfig();
   const cookieOptions = { sameSite: 'lax' as const, secure: !import.meta.dev, maxAge: 60 * 60 * 24 * 30 };
@@ -25,46 +29,22 @@ export function useApi() {
   const csrfCookieName = String(config.public.csrfCookieName || 'bc_csrf_token');
   const csrfHeaderName = String(config.public.csrfHeaderName || 'X-CSRF-Token');
   const csrfResponseHeaderName = String(config.public.csrfResponseHeaderName || csrfHeaderName);
-  const csrfCookie = useCookie<string | null>(csrfCookieName, cookieOptions);
-  if (csrfCookie.value && !isSafeCsrfToken(csrfCookie.value)) csrfCookie.value = null;
-  let responseCsrfToken: string | null = isSafeCsrfToken(csrfCookie.value) ? csrfCookie.value : null;
 
-  function csrfToken(): string | null {
-    if (responseCsrfToken) return responseCsrfToken;
-    if (isSafeCsrfToken(csrfCookie.value)) return csrfCookie.value;
-
-    if (import.meta.server) {
-      const requestHeaders = useRequestHeaders(['cookie']);
-      for (const name of [csrfCookieName, ...CSRF_COOKIE_FALLBACKS]) {
-        const value = readCookieValue(requestHeaders.cookie, name);
-        if (value) return value;
-      }
-    } else if (typeof document !== 'undefined') {
-      for (const name of [csrfCookieName, ...CSRF_COOKIE_FALLBACKS]) {
-        const value = readCookieValue(document.cookie, name);
-        if (value) return value;
-      }
-    }
-    return null;
-  }
-
-  async function bootstrapCsrf(baseURL: string): Promise<string | null> {
+  async function bootstrapCsrf(baseURL: string, incomingCookie?: string): Promise<string | null> {
     const forwardedHeaders = new Headers();
-    if (import.meta.server) {
-      const requestHeaders = useRequestHeaders(['cookie']);
-      if (requestHeaders.cookie) forwardedHeaders.set('cookie', requestHeaders.cookie);
-    }
+    if (incomingCookie) forwardedHeaders.set('cookie', incomingCookie);
     try {
-      const result = await $fetch<{ csrf_token?: unknown }>('/auth/csrf', {
+      const response = await $fetch.raw<{ csrf_token?: unknown }>('/auth/csrf', {
         baseURL,
         credentials: 'include',
         headers: forwardedHeaders,
         timeout: Number(config.public.apiTimeoutMs || 15000),
+        retry: 0,
       });
-      if (!isSafeCsrfToken(result.csrf_token)) return null;
-      responseCsrfToken = result.csrf_token;
-      csrfCookie.value = result.csrf_token;
-      return result.csrf_token;
+      const token = response._data?.csrf_token;
+      if (isSafeCsrfToken(token)) return token;
+      const headerToken = response.headers.get(csrfResponseHeaderName);
+      return isSafeCsrfToken(headerToken) ? headerToken : null;
     } catch {
       return null;
     }
@@ -88,19 +68,19 @@ export function useApi() {
       if (organizationId.value !== validOrganizationId) organizationId.value = validOrganizationId;
       headers.set('X-Organization-ID', validOrganizationId);
     }
-    if (import.meta.server) {
-      const requestHeaders = useRequestHeaders(['cookie']);
-      if (requestHeaders.cookie) headers.set('cookie', requestHeaders.cookie);
-    }
+    const incomingCookie = import.meta.server ? useRequestHeaders(['cookie']).cookie : undefined;
+    if (incomingCookie) headers.set('cookie', incomingCookie);
 
     const method = String(options.method || 'GET').toUpperCase();
     const isSafeMethod = method === 'GET' || method === 'HEAD';
+    function applyCsrf(token: string) {
+      headers.set(csrfHeaderName, token);
+      forwardCsrfCookie(headers, token);
+    }
     if (!isSafeMethod) {
-      const token = csrfToken() || await bootstrapCsrf(baseURL);
-      if (token) {
-        headers.set(csrfHeaderName, token);
-        forwardCsrfCookie(headers, token);
-      }
+      const cookie = import.meta.server ? incomingCookie : document.cookie;
+      const token = readCookieValue(cookie, csrfCookieName) || await bootstrapCsrf(baseURL, incomingCookie);
+      if (token) applyCsrf(token);
     }
 
     const requestOptions = {
@@ -111,17 +91,17 @@ export function useApi() {
       timeout: options.timeout ?? Number(config.public.apiTimeoutMs || 15000),
       retry: isSafeMethod ? (options.retry ?? 2) : 0,
       retryStatusCodes: SAFE_RETRY_STATUS_CODES,
-      onResponse: async (context: { response: Response }) => {
-        const token = context.response.headers.get(csrfResponseHeaderName);
-        if (isSafeCsrfToken(token)) {
-          responseCsrfToken = token;
-          csrfCookie.value = token;
-        }
-        if (typeof options.onResponse === 'function') await options.onResponse(context as never);
-      },
     } as Parameters<typeof $fetch<T>>[1];
 
-    return await $fetch<T>(path, requestOptions);
+    try {
+      return await $fetch<T>(path, requestOptions);
+    } catch (error) {
+      if (isSafeMethod || !isCsrfRejection(error)) throw error;
+      const token = await bootstrapCsrf(baseURL, incomingCookie);
+      if (!token) throw error;
+      applyCsrf(token);
+      return await $fetch<T>(path, requestOptions);
+    }
   }
 
   return { request, organizationId };
