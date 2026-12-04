@@ -13,8 +13,9 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»), junto con el
 - [x] **T3. Verificar el estado confirmado con una sola clave.** RF-001, RF-005–RF-006; RNF-002, RNF-004.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_player_data_key_rotation.py -k verify` coteja los recuentos tras el commit desde otra conexión, acepta solo la clave que verifica todos los datos de la base no vacía, no escribe, distingue base vacía de éxito y no reintenta a ciegas al simular pérdida de confirmación del commit.
   - Evidencia PostgreSQL 17: `NotImplementedError` (`4 failed, 2 passed, 17 deselected`) → `6 passed, 17 deselected in 8.13s`.
-- [ ] **T4. Probar permisos, aislamiento y flujos reales tras el cambio de clave.** RF-003–RF-004; RNF-001, RNF-003.
+- [x] **T4. Probar permisos, aislamiento y flujos reales tras el cambio de clave.** RF-003–RF-004; RNF-001, RNF-003.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_player_data_key_rotation.py tests/test_birth_date_encryption_migration.py tests/test_roster_import.py tests/test_personal_data_export.py tests/test_personal_data_authorization.py tests/test_personal_data_player_erasure.py` verifica con `bracket_app` que no se puede ejecutar la rotación ni leer/modificar directamente los cifrados, que la RLS sigue aislando dos organizaciones y que las altas/importaciones reutilizan al mismo jugador en la organización correcta. Una descarga privada válida devuelve los mismos datos y las ajenas, revocadas o vencidas siguen denegadas.
+  - Evidencia PostgreSQL 17 y rol real `bracket_app`: al omitir la rotación en un control negativo, se crea otro jugador y la exportación falla con `Wrong key or corrupt data` (`2 failed`). Con rotación, `88 passed in 50.56s` en la suite focalizada.
 
 ## Bloque B — Operación, recuperación y documentación
 

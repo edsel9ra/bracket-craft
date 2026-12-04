@@ -1,11 +1,23 @@
+import json
 from contextlib import asynccontextmanager
+from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import asyncpg
 import pytest
+from fastapi import UploadFile
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from migration_helpers import throwaway_database
+from app.core.database import set_rls_context
+from app.core.tenancy import AuthContext
+from app.modules.tournaments.routes import rosters
+from app.modules.tournaments.schemas import CreateRosterPlayerRequest
+from db_helpers import application_database_url
+from migration_helpers import connect, throwaway_database
 from scripts import rotate_player_data_key as rotation
 from test_migration_062 import LOCAL, SEED_SQL
 
@@ -280,3 +292,150 @@ def test_cli_verify_reports_empty_without_accreditation(cli_environment, monkeyp
     captured = capsys.readouterr()
     assert not captured.out
     assert "Sin datos para validar la clave" in captured.err
+
+
+def _runtime_url(admin_url):
+    return make_url(application_database_url()).set(database=make_url(admin_url).database)
+
+
+async def test_runtime_role_cannot_rotate_or_read_protected_columns(rotation_db):
+    db, url = rotation_db
+    org_a, org_b, player_a, player_b, _, _ = await _seed_rotation(db)
+    await rotation.run(url, "rotate", (OLD, NEW))
+    runtime_url = _runtime_url(url).render_as_string(hide_password=False)
+    with pytest.raises(rotation.UnauthorizedRole):
+        await rotation.run(runtime_url, "rotate", (NEW, OLD))
+    with pytest.raises(rotation.UnauthorizedRole):
+        await rotation.run(runtime_url, "verify", (NEW,))
+    runtime = await connect(runtime_url)
+    try:
+        assert await runtime.fetchval("SELECT current_user") == "bracket_app"
+        for statement in (
+            "SELECT national_id_encrypted FROM players",
+            "SELECT birth_date_encrypted FROM players",
+            "UPDATE players SET national_id_encrypted = NULL",
+            "UPDATE players SET birth_date_encrypted = NULL",
+            "SELECT recipient_email FROM player_privacy_requests",
+            "UPDATE player_privacy_requests SET recipient_email = NULL",
+        ):
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await runtime.execute(statement)
+        async with runtime.transaction():
+            await runtime.fetchval("SELECT set_config('app.current_user_id', $1, true)", LOCAL)
+            await runtime.fetchval("SELECT set_config('app.current_organization_id', $1, true)", str(org_a))
+            assert await runtime.fetchval("SELECT id FROM players WHERE id = $1", player_a) == player_a
+            assert await runtime.fetchval("SELECT id FROM players WHERE id = $1", player_b) is None
+            assert await runtime.fetchval(INSERT_PLAYER, org_a, "new fixture document", BIRTH_DATE, NEW)
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                async with runtime.transaction():
+                    await runtime.fetchval(INSERT_PLAYER, org_b, "cross-tenant document", BIRTH_DATE, NEW)
+    finally:
+        await runtime.close()
+
+
+async def _team_registered_in(db, org):
+    team = await db.fetchval("""
+        INSERT INTO teams (organization_id, name, short_code) VALUES ($1, 'Rotation team', 'ROT')
+        RETURNING id
+    """, org)
+    tournament = await db.fetchval("""
+        INSERT INTO tournaments (organization_id, name, season, start_date, status, current_draft_config)
+        VALUES ($1, 'Rotation cup', '2026', DATE '2026-01-01', 'draft', '{}'::jsonb)
+        RETURNING id
+    """, org)
+    await db.execute("""
+        INSERT INTO tournament_teams (organization_id, tournament_id, team_id) VALUES ($1, $2, $3)
+    """, org, tournament, team)
+    return tournament, team
+
+
+async def test_runtime_registration_and_csv_reuse_player_in_each_organization(rotation_db, monkeypatch):
+    db, url = rotation_db
+    org_a, org_b, player_a, player_b, *_ = await _seed_rotation(db)
+    await rotation.run(url, "rotate", (OLD, NEW))
+    settings = SimpleNamespace(player_data_key=NEW, storage_max_archive_bytes=1024)
+    monkeypatch.setattr(rosters, "get_settings", lambda: settings)
+    csv = (
+        "first_name,last_name,national_id,birth_date,dorsal_number,document_type,issuing_country\n"
+        f"Test,Import,{DOCUMENT},{BIRTH_DATE},7,ID,ESP\n"
+    ).encode()
+    engine = create_async_engine(_runtime_url(url))
+    try:
+        for org, player, other in ((org_a, player_a, player_b), (org_b, player_b, player_a)):
+            member = await db.fetchrow("""
+                SELECT id, user_id FROM organization_users WHERE organization_id = $1 AND user_id = $2
+            """, org, LOCAL)
+            context = AuthContext(member["user_id"], org, member["id"])
+            tournament, team = await _team_registered_in(db, org)
+            async with AsyncSession(engine) as session:
+                async with session.begin():
+                    await set_rls_context(session, org, context.user_id)
+                    assert (await session.execute(text("SELECT current_user"))).scalar_one() == "bracket_app"
+                    assert (await session.execute(
+                        text("SELECT count(*) FROM players WHERE id = :other"), {"other": other},
+                    )).scalar_one() == 0
+                created = await rosters.create_roster_player(
+                    tournament, CreateRosterPlayerRequest(
+                        team_id=team, first_name="Test", last_name="New", document_type="ID",
+                        national_id=DOCUMENT, issuing_country="ESP", birth_date=BIRTH_DATE, dorsal_number=7,
+                    ), context, session,
+                )
+                assert created["player_id"] == player
+                other_tournament = await db.fetchval("""
+                    INSERT INTO tournaments (organization_id, name, season, start_date, status, current_draft_config)
+                    VALUES ($1, 'Rotation import cup', '2026', DATE '2026-01-01', 'draft', '{}'::jsonb)
+                    RETURNING id
+                """, org)
+                await db.execute("""
+                    INSERT INTO tournament_teams (organization_id, tournament_id, team_id) VALUES ($1, $2, $3)
+                """, org, other_tournament, team)
+                imported = await rosters.create_roster_players_bulk(
+                    other_tournament, team, UploadFile(BytesIO(csv), filename="players.csv"), None,
+                    context, session,
+                )
+                assert imported["count"] == 1
+                assert imported["players"][0]["player_id"] == player
+    finally:
+        await engine.dispose()
+    assert await db.fetchval("SELECT count(*) FROM players") == 3
+
+
+async def test_runtime_export_only_with_authorized_valid_delivery_after_rotation(rotation_db):
+    db, url = rotation_db
+    *_, case = await _seed_rotation(db)
+    digest = "a" * 64
+    await db.execute("""
+        UPDATE player_privacy_requests SET status = 'authorized', delivery_session_digest = $2,
+            delivery_session_expires_at = CURRENT_TIMESTAMP + INTERVAL '1 hour'
+        WHERE id = $1
+    """, case, digest)
+    assert not await db.fetchval("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+            WHERE p.oid = 'public.privacy_export_player(uuid,text,text)'::regprocedure
+              AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+        )
+    """)
+    runtime = await connect(_runtime_url(url).render_as_string(hide_password=False))
+    try:
+        query = "SELECT document FROM privacy_export_player($1, $2, $3)"
+        original = json.loads(await runtime.fetchval(query, case, digest, OLD))
+        await rotation.run(url, "rotate", (OLD, NEW))
+        assert json.loads(await runtime.fetchval(query, case, digest, NEW)) == original
+        assert original["player"]["national_id"] == DOCUMENT
+        assert original["player"]["birth_date"] == BIRTH_DATE
+        assert await runtime.fetchval(query, case, "b" * 64, NEW) is None
+        assert await runtime.fetchval(query, uuid4(), digest, NEW) is None
+        await db.execute("""
+            UPDATE player_privacy_requests SET delivery_session_expires_at = CURRENT_TIMESTAMP - INTERVAL '1 hour'
+            WHERE id = $1
+        """, case)
+        assert await runtime.fetchval(query, case, digest, NEW) is None
+        await db.execute("""
+            UPDATE player_privacy_requests SET status = 'rejected',
+                delivery_session_expires_at = CURRENT_TIMESTAMP + INTERVAL '1 hour'
+            WHERE id = $1
+        """, case)
+        assert await runtime.fetchval(query, case, digest, NEW) is None
+    finally:
+        await runtime.close()
