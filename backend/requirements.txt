@@ -1,4 +1,5 @@
 fastapi==0.162.6
+opentelemetry-api==1.45.3  # FastAPI 0.162.6 passes positional arguments removed in 1.46.0.
 uvicorn[standard]==0.54.0
 sqlalchemy[asyncio]==2.1.8
 asyncpg==0.32.0
