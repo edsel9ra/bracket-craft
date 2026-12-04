@@ -166,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
         if not admin_url:
             raise ValueError
         new_key = _read_key("PLAYER_DATA_NEW_KEY_FILE")
-        if new_key == DEVELOPMENT_PLAYER_DATA_KEY:
+        if mode == "rotate" and new_key == DEVELOPMENT_PLAYER_DATA_KEY:
             raise ValueError
         keys = (_read_key("PLAYER_DATA_CURRENT_KEY_FILE"), new_key) if mode == "rotate" else (new_key,)
         if mode == "rotate" and keys[0] == new_key:

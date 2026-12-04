@@ -1,3 +1,4 @@
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from io import BytesIO
@@ -115,12 +116,12 @@ async def rotation_db(database_admin_url):
         yield db, url
 
 
-async def _seed_rotation(db):
+async def _seed_rotation(db, key=OLD):
     await db.execute(SEED_SQL)
     org_a = await db.fetchval("SELECT create_organization_with_owner('First', 'rotation-first', $1)", LOCAL)
     org_b = await db.fetchval("SELECT create_organization_with_owner('Second', 'rotation-second', $1)", LOCAL)
-    player_a = await db.fetchval(INSERT_PLAYER, org_a, DOCUMENT, BIRTH_DATE, OLD)
-    player_b = await db.fetchval(INSERT_PLAYER, org_b, DOCUMENT, BIRTH_DATE, OLD)
+    player_a = await db.fetchval(INSERT_PLAYER, org_a, DOCUMENT, BIRTH_DATE, key)
+    player_b = await db.fetchval(INSERT_PLAYER, org_b, DOCUMENT, BIRTH_DATE, key)
     erased = await db.fetchval("""
         INSERT INTO players (organization_id, first_name, last_name, erased_at)
         VALUES ($1, 'Jugador', 'anonimizado', CURRENT_TIMESTAMP) RETURNING id
@@ -132,7 +133,7 @@ async def _seed_rotation(db):
         SELECT $1, $2, ou.id, 'player', 'export', CURRENT_TIMESTAMP + INTERVAL '1 hour', pgp_sym_encrypt($4, $5)
         FROM organization_users ou WHERE ou.organization_id = $1 AND ou.user_id = $3
         RETURNING id
-    """, org_a, player_a, LOCAL, EMAIL, OLD)
+    """, org_a, player_a, LOCAL, EMAIL, key)
     await db.execute("""
         INSERT INTO player_privacy_requests (
             organization_id, player_id, opened_by_member_id, requester_kind, purpose, expires_at, status
@@ -250,6 +251,26 @@ async def test_verify_distinguishes_empty_database(rotation_db):
     with pytest.raises(rotation.NoData):
         await rotation.run(url, "verify", (NEW,))
     assert await _snapshot(db) == ([], [])
+
+
+async def test_verify_can_check_development_key_as_previous_state(
+    rotation_db, cli_environment, monkeypatch, tmp_path, capsys,
+):
+    db, url = rotation_db
+    current = rotation.DEVELOPMENT_PLAYER_DATA_KEY
+    await _seed_rotation(db, key=current)
+    before = await _snapshot(db)
+    monkeypatch.setenv("DATABASE_ADMIN_URL", url)
+    monkeypatch.delenv("PLAYER_DATA_CURRENT_KEY_FILE")
+    candidate = tmp_path / "NEW"
+
+    assert await asyncio.to_thread(rotation.main, ["verify"]) == 1
+    candidate.write_text(current, encoding="utf-8")
+    assert await asyncio.to_thread(rotation.main, ["verify"]) == 0
+    output = capsys.readouterr().out
+    assert "documentos=2" in output and "correos=1" in output
+    assert current not in output
+    assert await _snapshot(db) == before
 
 
 async def test_verify_detects_hmac_drift(rotation_db):
