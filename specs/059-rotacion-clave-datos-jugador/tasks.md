@@ -7,8 +7,9 @@ Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»), junto con el
 - [x] **T1. Crear la entrada restringida de la CLI y su contrato de salida.** RF-001, RF-005–RF-006; RNF-001–RNF-002.
   - Hecho cuando: `cd backend && pytest -q tests/test_player_data_key_rotation.py -k cli` comprueba modos `rotate` y `verify`, rechazo sin URL administrativa explícita, sin secretos o con claves iguales, salida saneada, sin fuga de argumentos o DSN y sin uso de la sesión de runtime; `python -m compileall -q app scripts` termina sin errores.
   - Evidencia: `ImportError: cannot import name 'rotate_player_data_key' from 'scripts'` → `9 passed in 0.06s`; `compileall: exit=0`.
-- [ ] **T2. Validar y recifrar atómicamente los datos de ambas tablas.** RF-001–RF-003, RF-005; RNF-001–RNF-003.
+- [x] **T2. Validar y recifrar atómicamente los datos de ambas tablas.** RF-001–RF-003, RF-005; RNF-001–RNF-003.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_player_data_key_rotation.py -k rotation_transaction` prueba valores y nulos de las cuatro columnas, HMAC y unicidad por organización, anonimización, metadatos e historial intactos, bloqueo acotado y rollback al fallar entre tablas. Clave incorrecta, datos corruptos, HMAC divergente, conflictos y ausencia de datos no producen cambios ni un éxito acreditado.
+  - Evidencia PostgreSQL 17: `NotImplementedError` (`4 failed, 5 passed, 9 deselected`) → `9 passed, 9 deselected in 21.28s`.
 - [ ] **T3. Verificar el estado confirmado con una sola clave.** RF-001, RF-005–RF-006; RNF-002, RNF-004.
   - Hecho cuando: `cd backend && RUN_DATABASE_TESTS=1 pytest -q tests/test_player_data_key_rotation.py -k verify` coteja los recuentos tras el commit desde otra conexión, acepta solo la clave que verifica todos los datos de la base no vacía, no escribe, distingue base vacía de éxito y no reintenta a ciegas al simular pérdida de confirmación del commit.
 - [ ] **T4. Probar permisos, aislamiento y flujos reales tras el cambio de clave.** RF-003–RF-004; RNF-001, RNF-003.
