@@ -1,0 +1,32 @@
+# Tareas — Spec 060: Observabilidad de la plataforma y el worker
+
+Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el [plan](plan.md). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los archivos nuevos de pruebas se introducen en su tarea. Usar datos y destinos sintéticos en una pila aislada, no escribir en sistemas compartidos ni en producción.
+
+## Bloque A — API, tiempo real y acceso privado
+
+- [ ] **T1. Crear el catálogo y medir HTTP y readiness.** RF-001, RF-005, RNF-001, RNF-003.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_http.py` cubre plantillas sin IDs, ruta desconocida, errores y los contratos de salud actuales; separa PostgreSQL, Redis y saturación del pool. La dependencia exacta pasa `pip-audit -r requirements.txt`.
+- [ ] **T2. Medir sesiones Socket.IO, lectura del stream y RESYNC.** RF-004, RNF-001.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_relay.py tests/test_outbox_relay.py` cubre rechazo/cierre, sesiones activas, stream sin eventos, errores y recuperación, JOIN frente a huecos y envíos públicos/privados sin datos prohibidos.
+- [ ] **T3. Servir métricas privadas y validar la agregación de API.** RF-006, RNF-001–004.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_endpoint.py` confirma rechazo de anónimos, cookies, credenciales erróneas y acceso público, y comprueba dos procesos de API, reinicio de un hijo, counters sin picos y gauges sin residuos. Validar también el bloqueo en el ingreso público de la pila de ensayo.
+
+## Bloque B — Worker y colas
+
+- [ ] **T4. Añadir la fotografía SQL agregada y los resultados de transición necesarios.** RF-002–003, RF-006, RNF-002.
+  - Hecho cuando: desde raíz, `sh -n infra/postgres/migrate.sh`; desde backend, `RUN_DATABASE_TESTS=1 pytest -q tests/test_observability_queue_snapshot.py` con PostgreSQL 17 y URLs locales acredita instalación limpia e incremental, dos tenants, cero acceso a filas o funciones no autorizadas, códigos acotados sin cambios en la reclamación y distinción entre atraso, diferidos y leases.
+- [ ] **T5. Medir intentos y efectos de outbox, correo de notificación y webhooks.** RF-003, RNF-001, RNF-003.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_outbox.py tests/test_outbox_worker.py tests/test_webhook_delivery.py` cubre éxito, reintentos, terminal, commit incierto y webhook procesado sin entregar. La clasificación separa los envíos de correo en el bucle de outbox de lo publicado al stream.
+- [ ] **T6. Instrumentar correo de cuenta, limpieza privada y latido.** RF-002–003, RF-006, RNF-001, RNF-003.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_worker.py tests/test_account_email_worker.py tests/test_personal_data_worker.py tests/test_worker_heartbeat.py tests/test_worker_shutdown.py` distingue envío de finalización técnica, aplazamiento de limpieza, latido vigente/vencido/ausente y cierre sin nuevos trabajos. Listener privado sin acceso desde el ingreso público.
+- [ ] **T7. Publicar la fotografía acotada sin duplicar colas.** RF-002, RF-006, RNF-003–004.
+  - Hecho cuando: `cd backend && pytest -q tests/test_observability_sampler.py` cubre cero válido, timeout, dato caducado y recuperación; un ensayo con dos workers y un muestreador muestra el mismo total compartido sin sumarlo dos veces y mantiene el trabajo activo de limpieza separado de su foto SQL.
+
+## Bloque C — Monitorización y validación
+
+- [ ] **T8. Montar el overlay local con imágenes fijadas y paneles.** RF-006, RNF-001–002, RNF-004.
+  - Hecho cuando: `docker compose -f docker-compose.yml -f docker-compose.observability.yml config -q` valida el overlay; Prometheus y Grafana muestran series sintéticas, incluidas edad, cola vacía y falta de señal. Los puertos de métricas y el receptor no quedan publicados; documentar los digests y el escaneo de las imágenes.
+- [ ] **T9. Probar las reglas y el receptor de incidencias ficticio.** RF-007–008, RNF-001, RNF-004.
+  - Hecho cuando: `promtool check rules`, `promtool test rules` y `amtool check-config` (en sus imágenes fijadas, sobre los archivos versionados) pasan; el receptor de ensayo ve una apertura sin duplicados y una resolución con datos válidos; perder muestras, colector o transporte no cierra la incidencia.
+- [ ] **T10. Ensayar el despliegue y rollback y registrar las regresiones.** RF-001–008, RNF-001–004.
+  - Hecho cuando: runbook, README y AGENTS describen acceso, tabla de umbrales por entorno, entrega, respuesta y reversión; se registra evidencia de coste según el plan, validación de los tres Compose, suites y auditorías aplicables de AGENTS, incluyendo `cd backend && RUN_DATABASE_TESTS=1 pytest -q` y `cd frontend && pnpm run e2e:test` con la pila E2E prevista (360 s/vista y 900 s/corrida intactos). Anotar resultados de CI y todo lo no probado; sin declarar despliegue productivo ni cerrar deuda antes de aceptación.
