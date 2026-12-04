@@ -185,8 +185,10 @@ Medición exploratoria (Linux/amd64, PostgreSQL 17, datos ficticios):
 No es una prueba de no regresión: no se hicieron tres ventanas de dos
 minutos por variante con CPU, carga SQL y p95 de actividad del worker ni se
 validó volumen representativo. La compilación de ensayo usó un espejo
-de Python por un 429 de Docker Hub; la resolución sin restricciones de
-OpenTelemetry API 1.46.0 produjo un `TypeError` en FastAPI al comprobar
-readiness, antes de completar el arranque. El ensayo continuó con 1.45.3,
-la versión del entorno de pruebas, mediante restricciones externas al repo.
+de Python por un 429 de Docker Hub. FastAPI 0.162.6 solicita
+`opentelemetry-api>=1.44.0`; una instalación limpia resolvió 1.46.0 y
+reprodujo el `TypeError` en `GET /health`: FastAPI pasa la versión y el
+proveedor del logger como argumentos posicionales, pero 1.46.0 exige
+pasarlos por nombre. Los requirements fijan 1.45.3, compatible con esa
+llamada, hasta que se valide una actualización de FastAPI.
 Este ensayo **no acredita producción**.

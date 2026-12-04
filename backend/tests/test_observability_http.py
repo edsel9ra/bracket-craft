@@ -26,6 +26,13 @@ async def test_http_uses_templates_and_bounds_labels(metrics):
     assert "bracket_craft_http_request_duration_seconds_bucket" in payload
 
 
+async def test_liveness_with_default_fastapi_telemetry():
+    async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
+        response = await client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
 @pytest.mark.parametrize("db_error", [None, PoolTimeoutError("private-pool-text")])
 async def test_readiness_observes_same_checks_and_contract(metrics, monkeypatch, db_error):
     calls = []
