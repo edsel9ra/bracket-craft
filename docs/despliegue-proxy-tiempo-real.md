@@ -61,8 +61,10 @@ no agrupa a todos los visitantes bajo la IP del frontend. Las peticiones que el
 navegador de un visitante hace desde el sitio sí pasan por el proxy y cuentan para
 su propia IP, igual que las de un tercero; las cifras dejan margen para ese uso.
 
-Ejemplo para Nginx. `limit_req_zone` va en el bloque `http`; las dos `location`, en
-el `server` que ya enruta `/api/v1` y `/socket.io/` hacia `api:8000`:
+Ejemplo para Nginx. `limit_req_zone` va en el bloque `http`; las `location`, en
+el `server` que ya enruta `/api/v1` y `/socket.io/` hacia `api:8000`. El ingreso
+público rechaza `/internal/` incluso si se presenta un bearer válido; solo el
+colector de Operación accede al origen por la red privada con HTTPS:
 
 ```nginx
 limit_req_zone $binary_remote_addr zone=public_api:10m rate=120r/m;
@@ -79,6 +81,7 @@ map $http_origin $public_api_429_credentials {
 
 server {
     # … location /api/v1/ y /socket.io/ existentes …
+    location ^~ /internal/ { return 404; }
 
     location ~ "^/api/v1/(public/openapi\.json|tournaments/public(/(?!.*share-image).*)?)$" {
         limit_req zone=public_api burst=60 nodelay;

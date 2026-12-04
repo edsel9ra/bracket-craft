@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
+from time import monotonic
 from uuid import UUID, uuid4
 
 import socketio
@@ -16,7 +17,9 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import iter_route_contexts
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
 
@@ -73,6 +76,9 @@ from app.modules.organizations.router import router as organizations_router
 from app.modules.platform.router import router as platform_router
 from app.modules.organization_audit.router import router as organization_audit_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.observability.http import MetricsHTTPMiddleware
+from app.modules.observability.metrics import Metrics
+from app.modules.observability.router import metrics_router
 from app.modules.webhooks.router import router as webhooks_router
 from app.modules.exports.router import router as exports_router
 from app.modules.tournament_roles.router import router as tournament_roles_router
@@ -102,6 +108,7 @@ CLIENT_CLOSED_REQUEST = 499
 VALIDATION_ERROR_FIELDS = ("type", "loc", "msg")
 logger = logging.getLogger(__name__)
 settings = get_settings()
+metrics = Metrics(enabled=settings.observability_enabled)
 PYPROJECT_PATH = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
@@ -167,6 +174,16 @@ async def _load_role_fingerprint(db, organization_id: UUID, user_id: UUID) -> st
 
 @sio.event
 async def connect(sid, environ, auth):
+    try:
+        accepted = await _connect_socket(sid, environ, auth)
+    except Exception:
+        metrics.observe_socket("rejected", len(connected_socket_sessions))
+        raise
+    metrics.observe_socket("accepted" if accepted else "rejected", len(connected_socket_sessions))
+    return accepted
+
+
+async def _connect_socket(sid, environ, auth):
     if not isinstance(auth, dict):
         return False
 
@@ -261,7 +278,8 @@ async def connect(sid, environ, auth):
 
 @sio.event
 async def disconnect(sid):
-    connected_socket_sessions.pop(sid, None)
+    if connected_socket_sessions.pop(sid, None) is not None:
+        metrics.observe_socket("closed", len(connected_socket_sessions))
     private_delivery.forget(sid)
 
 
@@ -465,7 +483,7 @@ async def emit_gap_resync(reason: str, sessions: dict[str, dict] | None = None) 
     payload = {"event_id": new_resync_event_id(), "reason": reason}
     for room in rooms:
         try:
-            await sio.emit(RESYNC, payload, room=room)
+            await _emit_resync(reason, payload, room=room)
         except Exception:
             logger.exception("No se pudo emitir RESYNC %s en %s", reason, room)
     await private_delivery.control(private_sessions, reason)
@@ -482,9 +500,18 @@ async def emit_join_resync(sid: str) -> None:
         return
     payload = {"event_id": new_resync_event_id(), "reason": "JOIN"}
     try:
-        await sio.emit(RESYNC, payload, to=sid)
+        await _emit_resync("JOIN", payload, to=sid)
     except Exception:
         logger.exception("No se pudo emitir RESYNC JOIN al socket %s", sid)
+
+
+async def _emit_resync(reason, payload, **destination):
+    try:
+        await sio.emit(RESYNC, payload, **destination)
+    except Exception:
+        metrics.observe_resync(reason, "error")
+        raise
+    metrics.observe_resync(reason, "emitted")
 
 
 def parse_run_id(info) -> str | None:
@@ -622,9 +649,11 @@ async def relay_loop(redis_factory=Redis.from_url, stop: asyncio.Event | None = 
                     emit_gap_resync,
                     current_run_id,
                 )
+                metrics.observe_relay_cycle("ok")
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            metrics.observe_relay_cycle("read_error" if isinstance(exc, RedisError) else "other_error")
             if stop is not None and stop.is_set():
                 break
             await asyncio.sleep(RELAY_RETRY_SECONDS)
@@ -680,7 +709,10 @@ async def revalidate_socket_sessions_cycle():
 
 
 async def _emit_private(event, payload, *, to):
-    await sio.emit(event, payload, to=to)
+    if event == RESYNC:
+        await _emit_resync(payload["reason"], payload, to=to)
+    else:
+        await sio.emit(event, payload, to=to)
 
 
 async def _disconnect_private(sid):
@@ -802,6 +834,7 @@ async def _pool_timeout_exception_handler(
 
     del exc
     logger.warning("Pool de conexiones agotado")
+    metrics.observe_pool_timeout()
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={"detail": "Servicio temporalmente no disponible"},
@@ -1072,19 +1105,29 @@ async def health() -> dict[str, str]:
 @api.get("/ready")
 async def readiness() -> dict[str, object]:
     checks: dict[str, str] = {}
+    started = monotonic()
+    result = "ok"
     try:
         async with SessionFactory() as db:
             await db.execute(text("SELECT 1"))
         checks["database"] = "ok"
+    except PoolTimeoutError:
+        checks["database"] = "error"
+        result = "pool_timeout"
+        metrics.observe_pool_timeout()
     except Exception:
         checks["database"] = "error"
+        result = "error"
+    metrics.observe_dependency("postgresql", result, monotonic() - started)
 
     redis = get_redis_client()
+    started = monotonic()
     try:
         await redis.ping()
         checks["redis"] = "ok"
     except Exception:
         checks["redis"] = "error"
+    metrics.observe_dependency("redis", checks["redis"], monotonic() - started)
 
     if any(value != "ok" for value in checks.values()):
         raise HTTPException(
@@ -1113,6 +1156,7 @@ api.include_router(sanction_appeals_router, prefix="/api/v1")
 api.include_router(crests_router, prefix="/api/v1")
 api.include_router(organization_audit_router, prefix="/api/v1")
 api.include_router(notifications_router, prefix="/api/v1")
+api.include_router(metrics_router(lambda: metrics, lambda: settings.observability_token_file))
 api.include_router(webhooks_router, prefix="/api/v1")
 api.include_router(exports_router, prefix="/api/v1")
 api.include_router(tournament_roles_router, prefix="/api/v1")
@@ -1122,3 +1166,7 @@ if missing_public_api_routes(api.routes):
 
 sio_app = socketio.ASGIApp(sio, other_asgi_app=api)
 app = SecurityHeadersMiddleware(sio_app, app_env=settings.app_env)
+app = MetricsHTTPMiddleware(
+    app, lambda: metrics,
+    templates={id(context.original_route): context.path_format for context in iter_route_contexts(api.routes)},
+)

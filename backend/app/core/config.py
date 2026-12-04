@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlparse
 
@@ -34,6 +35,8 @@ class Settings(BaseSettings):
     jwt_algorithm: JWT_ALGORITHMS = "HS256"
     jwt_expire_minutes: int = Field(default=30, ge=5, le=1440)
     app_env: str = "development"
+    observability_enabled: bool = False
+    observability_token_file: Path | None = None
     cors_allowed_origins: str = "http://localhost:3000"
     google_client_id: str | None = None
     google_client_secret: str | None = None

@@ -46,7 +46,9 @@ services:
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
     command:
-      - uvicorn
+      - python
+      - -m
+      - app.modules.observability.server
       - app.main:app
       - --host
       - 0.0.0.0

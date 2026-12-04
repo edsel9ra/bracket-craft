@@ -4,12 +4,16 @@ Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el
 
 ## Bloque A — API, tiempo real y acceso privado
 
-- [ ] **T1. Crear el catálogo y medir HTTP y readiness.** RF-001, RF-005, RNF-001, RNF-003.
+- [x] **T1. Crear el catálogo y medir HTTP y readiness.** RF-001, RF-005, RNF-001, RNF-003.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_http.py` cubre plantillas sin IDs, ruta desconocida, errores y los contratos de salud actuales; separa PostgreSQL, Redis y saturación del pool. La dependencia exacta pasa `pip-audit -r requirements.txt`.
-- [ ] **T2. Medir sesiones Socket.IO, lectura del stream y RESYNC.** RF-004, RNF-001.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability'`; verde con regresiones de BD/Redis `19 passed, 1 skipped in 1.45s`. Auditoría de dependencias de ejecución y prueba: `No known vulnerabilities found`.
+- [x] **T2. Medir sesiones Socket.IO, lectura del stream y RESYNC.** RF-004, RNF-001.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_relay.py tests/test_outbox_relay.py` cubre rechazo/cierre, sesiones activas, stream sin eventos, errores y recuperación, JOIN frente a huecos y envíos públicos/privados sin datos prohibidos.
-- [ ] **T3. Servir métricas privadas y validar la agregación de API.** RF-006, RNF-001–004.
+  - Evidencia: rojo `3 failed, 1 passed in 1.63s`; verde con las regresiones de relay, RESYNC, revalidación y entrega privada `148 passed in 1.81s`.
+- [x] **T3. Servir métricas privadas y validar la agregación de API.** RF-006, RNF-001–004.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_endpoint.py` confirma rechazo de anónimos, cookies, credenciales erróneas y acceso público, y comprueba dos procesos de API, reinicio de un hijo, counters sin picos y gauges sin residuos. Validar también el bloqueo en el ingreso público de la pila de ensayo.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability.server'`; verde `2 passed in 8.04s`. Con Nginx de ensayo, el origen privado devolvió 200 con bearer y 404 sin él; el ingreso público devolvió 404 aun con bearer válido en la ruta y tres variantes. `/health` siguió en 200.
+  - Regresión de orden con PostgreSQL: tras invalidar la caché de configuración, el endpoint usaba una instancia distinta de la de la API (404 con token válido en la prueba). Rojo `1 failed, 1 passed in 3.24s`; verde con la configuración compartida y el ensayo multiproceso `3 passed in 7.74s`.
 
 ## Bloque B — Worker y colas
 
