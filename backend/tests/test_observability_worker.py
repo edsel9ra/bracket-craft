@@ -1,14 +1,34 @@
 import asyncio
+import errno
 import os
+import socket
 from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.modules.observability import listener
 from app.modules.observability.listener import metrics_app
 from app.modules.observability.worker import WorkerMetrics
 from app.workers import account_email, personal_data
+
+
+@pytest.mark.parametrize(("host", "family"), [("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)])
+def test_private_listener_binds_requested_address(monkeypatch, host, family):
+    try:
+        with socket.create_server((host, 0), family=family):
+            pass
+    except OSError as error:
+        if family == socket.AF_INET6 and error.errno in {errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL}:
+            pytest.skip("IPv6 loopback unavailable")
+        raise
+    thread = Mock()
+    monkeypatch.setattr(listener, "Thread", thread)
+    with listener.private_listener(WorkerMetrics(enabled=True), None, host, 0):
+        bound, = thread.call_args.kwargs["kwargs"]["sockets"]
+        assert bound.family == family
+        assert bound.getsockname()[0] == host
 
 
 async def test_protected_worker_scrape_keeps_heartbeat_timestamp(tmp_path, monkeypatch):

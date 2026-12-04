@@ -22,7 +22,8 @@ def private_listener(source: MetricsSource, token_file: Path | None, host: str, 
         yield
         return
 
-    with socket.create_server((host, port)) as sock:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.create_server((host, port), family=family) as sock:
         server = Server(Config(metrics_app(source, token_file), access_log=False, proxy_headers=False,
                                ws="none", timeout_graceful_shutdown=1))
         thread = Thread(target=server.run, kwargs={"sockets": [sock]}, name="observability", daemon=True)
