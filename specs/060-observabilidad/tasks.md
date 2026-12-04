@@ -1,6 +1,6 @@
 # Tareas — Spec 060: Observabilidad de la plataforma y el worker
 
-Estado: pendientes de aprobación junto con el [plan](plan.md). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los archivos nuevos de pruebas se introducen en su tarea. Usar datos y destinos sintéticos en una pila aislada, no escribir en sistemas compartidos ni en producción.
+Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el [plan](plan.md). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar evidencia rojo→verde antes de marcar. Los archivos nuevos de pruebas se introducen en su tarea. Usar datos y destinos sintéticos en una pila aislada, no escribir en sistemas compartidos ni en producción.
 
 ## Bloque A — API, tiempo real y acceso privado
 

@@ -1,6 +1,6 @@
 # Plan — Spec 060: Observabilidad de la plataforma y el worker
 
-Fecha: 2026-12-04. Estado: pendiente de aprobación. La [spec](spec.md) se aprobó el 2026-12-04. Este plan no autoriza cambios en contratos públicos, reintentos, purgas ni despliegues productivos.
+Fecha: 2026-12-04. Estado: aprobado el 2026-12-04 («Apruebo el plan y las tareas»). La [spec](spec.md) se aprobó el 2026-12-04. Este plan no autoriza cambios en contratos públicos, reintentos, purgas ni despliegues productivos.
 
 ## 1. Alcance y bloques
 
@@ -76,7 +76,7 @@ Prometheus evalúa reglas y Alertmanager agrupa por entorno, componente y condic
 
 ## 4. Decisiones del plan que la spec no fija
 
-Pendientes de aprobación junto con el plan y las tareas:
+Aprobadas junto con el plan y las tareas el 2026-12-04:
 
 1. Usar `prometheus_client` fijado y registros locales, con agregación multiproceso en API y retirada de gauges de hijos muertos; se descartan contadores propios y un solo scrape por detrás del balanceador.
 2. Proteger `/internal/metrics` con red privada y bearer dedicado, además de HTTPS en producción; se descartan sesiones del producto y confiar solo en que se desconozca la ruta.
