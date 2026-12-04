@@ -49,6 +49,16 @@ def test_cli_reads_only_explicit_mounts(cli_environment, monkeypatch, capsys, mo
     assert all(secret not in output for secret in (ADMIN, OLD, NEW))
 
 
+def test_cli_can_rotate_away_from_development_key(cli_environment, monkeypatch, tmp_path):
+    current_key = rotation.DEVELOPMENT_PLAYER_DATA_KEY
+    (tmp_path / "CURRENT").write_text(current_key, encoding="utf-8")
+    run = AsyncMock(return_value=rotation.Counts(3, 4, 2, 5, 1))
+    monkeypatch.setattr(rotation, "run", run)
+
+    assert rotation.main(["rotate"]) == 0
+    run.assert_awaited_once_with(ADMIN, "rotate", (current_key, NEW))
+
+
 @pytest.mark.parametrize(
     "error", ["no_admin", "no_current", "no_new", "same_keys", "development_key", "positional_key"],
 )
