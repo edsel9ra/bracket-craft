@@ -17,3 +17,4 @@ reportlab==5.1.0
 charset-normalizer==3.5.2
 pyotp==2.9.0
 qrcode==8.2
+prometheus_client==0.25.0

@@ -4,8 +4,9 @@ Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el
 
 ## Bloque A — API, tiempo real y acceso privado
 
-- [ ] **T1. Crear el catálogo y medir HTTP y readiness.** RF-001, RF-005, RNF-001, RNF-003.
+- [x] **T1. Crear el catálogo y medir HTTP y readiness.** RF-001, RF-005, RNF-001, RNF-003.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_http.py` cubre plantillas sin IDs, ruta desconocida, errores y los contratos de salud actuales; separa PostgreSQL, Redis y saturación del pool. La dependencia exacta pasa `pip-audit -r requirements.txt`.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability'`; verde con regresiones de BD/Redis `19 passed, 1 skipped in 1.45s`. Auditoría de dependencias de ejecución y prueba: `No known vulnerabilities found`.
 - [ ] **T2. Medir sesiones Socket.IO, lectura del stream y RESYNC.** RF-004, RNF-001.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_relay.py tests/test_outbox_relay.py` cubre rechazo/cierre, sesiones activas, stream sin eventos, errores y recuperación, JOIN frente a huecos y envíos públicos/privados sin datos prohibidos.
 - [ ] **T3. Servir métricas privadas y validar la agregación de API.** RF-006, RNF-001–004.

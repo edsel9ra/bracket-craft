@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from http.cookies import SimpleCookie
 from pathlib import Path
+from time import monotonic
 from uuid import UUID, uuid4
 
 import socketio
@@ -16,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.routing import iter_route_contexts
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
@@ -73,6 +75,8 @@ from app.modules.organizations.router import router as organizations_router
 from app.modules.platform.router import router as platform_router
 from app.modules.organization_audit.router import router as organization_audit_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.observability.http import MetricsHTTPMiddleware
+from app.modules.observability.metrics import Metrics
 from app.modules.webhooks.router import router as webhooks_router
 from app.modules.exports.router import router as exports_router
 from app.modules.tournament_roles.router import router as tournament_roles_router
@@ -102,6 +106,7 @@ CLIENT_CLOSED_REQUEST = 499
 VALIDATION_ERROR_FIELDS = ("type", "loc", "msg")
 logger = logging.getLogger(__name__)
 settings = get_settings()
+metrics = Metrics(enabled=settings.observability_enabled)
 PYPROJECT_PATH = Path(__file__).resolve().parents[1] / "pyproject.toml"
 
 
@@ -802,6 +807,7 @@ async def _pool_timeout_exception_handler(
 
     del exc
     logger.warning("Pool de conexiones agotado")
+    metrics.observe_pool_timeout()
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         content={"detail": "Servicio temporalmente no disponible"},
@@ -1072,19 +1078,29 @@ async def health() -> dict[str, str]:
 @api.get("/ready")
 async def readiness() -> dict[str, object]:
     checks: dict[str, str] = {}
+    started = monotonic()
+    result = "ok"
     try:
         async with SessionFactory() as db:
             await db.execute(text("SELECT 1"))
         checks["database"] = "ok"
+    except PoolTimeoutError:
+        checks["database"] = "error"
+        result = "pool_timeout"
+        metrics.observe_pool_timeout()
     except Exception:
         checks["database"] = "error"
+        result = "error"
+    metrics.observe_dependency("postgresql", result, monotonic() - started)
 
     redis = get_redis_client()
+    started = monotonic()
     try:
         await redis.ping()
         checks["redis"] = "ok"
     except Exception:
         checks["redis"] = "error"
+    metrics.observe_dependency("redis", checks["redis"], monotonic() - started)
 
     if any(value != "ok" for value in checks.values()):
         raise HTTPException(
@@ -1122,3 +1138,7 @@ if missing_public_api_routes(api.routes):
 
 sio_app = socketio.ASGIApp(sio, other_asgi_app=api)
 app = SecurityHeadersMiddleware(sio_app, app_env=settings.app_env)
+app = MetricsHTTPMiddleware(
+    app, lambda: metrics,
+    templates={id(context.original_route): context.path_format for context in iter_route_contexts(api.routes)},
+)

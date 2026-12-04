@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     jwt_algorithm: JWT_ALGORITHMS = "HS256"
     jwt_expire_minutes: int = Field(default=30, ge=5, le=1440)
     app_env: str = "development"
+    observability_enabled: bool = False
     cors_allowed_origins: str = "http://localhost:3000"
     google_client_id: str | None = None
     google_client_secret: str | None = None
