@@ -13,6 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from prometheus_client.parser import text_string_to_metric_families
 
 from app import main
+from app.core.config import get_settings
 from app.modules.observability.metrics import Metrics
 
 PATH = "/internal/metrics"
@@ -28,7 +29,8 @@ def credentials(tmp_path):
 
 async def test_endpoint_only_accepts_dedicated_authorization(monkeypatch, credentials):
     token_file, headers = credentials
-    monkeypatch.setattr(main.settings, "observability_token_file", token_file, raising=False)
+    get_settings.cache_clear()
+    monkeypatch.setattr(main.settings, "observability_token_file", token_file)
     monkeypatch.setattr(main, "metrics", Metrics(enabled=True))
     async with AsyncClient(transport=ASGITransport(app=main.app), base_url="http://test") as client:
         for denied in ({}, {"Cookie": "bc_access_token=product-credentials"}, {"Authorization": "Bearer incorrect"}):

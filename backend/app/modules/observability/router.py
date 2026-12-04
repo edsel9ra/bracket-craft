@@ -6,7 +6,6 @@ from pathlib import Path
 from fastapi import APIRouter, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST
 
-from app.core.config import get_settings
 from app.modules.observability.http import METRICS_PATH
 from app.modules.observability.metrics import Metrics
 
@@ -26,24 +25,24 @@ def read_token(path: Path | None) -> bytes | None:
     return token if TOKEN.fullmatch(token) else None
 
 
-def authorized(request: Request) -> bool:
+def authorized(request: Request, token_file: Path | None) -> bool:
     headers = [value for key, value in request.headers.raw if key.lower() == b"authorization"]
     if len(headers) != 1 or request.scope["query_string"]:
         return False
     scheme, _, supplied = headers[0].partition(b" ")
     if scheme.lower() != b"bearer" or not TOKEN.fullmatch(supplied):
         return False
-    expected = read_token(get_settings().observability_token_file)
+    expected = read_token(token_file)
     return expected is not None and compare_digest(supplied, expected)
 
 
-def metrics_router(get_metrics: Callable[[], Metrics]) -> APIRouter:
+def metrics_router(get_metrics: Callable[[], Metrics], get_token_file: Callable[[], Path | None]) -> APIRouter:
     router = APIRouter(include_in_schema=False)
 
     @router.get(METRICS_PATH)
     def scrape(request: Request) -> Response:
         metrics = get_metrics()
-        if not metrics.enabled or not authorized(request):
+        if not metrics.enabled or not authorized(request, get_token_file()):
             return Response(status_code=404, headers=NO_STORE)
         return Response(metrics.render(), headers={**NO_STORE, "Content-Type": CONTENT_TYPE_LATEST})
 

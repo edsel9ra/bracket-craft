@@ -13,6 +13,7 @@ Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el
 - [x] **T3. Servir métricas privadas y validar la agregación de API.** RF-006, RNF-001–004.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_endpoint.py` confirma rechazo de anónimos, cookies, credenciales erróneas y acceso público, y comprueba dos procesos de API, reinicio de un hijo, counters sin picos y gauges sin residuos. Validar también el bloqueo en el ingreso público de la pila de ensayo.
   - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability.server'`; verde `2 passed in 8.04s`. Con Nginx de ensayo, el origen privado devolvió 200 con bearer y 404 sin él; el ingreso público devolvió 404 aun con bearer válido en la ruta y tres variantes. `/health` siguió en 200.
+  - Regresión de orden con PostgreSQL: tras invalidar la caché de configuración, el endpoint usaba una instancia distinta de la de la API (404 con token válido en la prueba). Rojo `1 failed, 1 passed in 3.24s`; verde con la configuración compartida y el ensayo multiproceso `3 passed in 7.74s`.
 
 ## Bloque B — Worker y colas
 
