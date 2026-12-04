@@ -205,4 +205,9 @@ reprodujo el `TypeError` en `GET /health`: FastAPI pasa la versión y el
 proveedor del logger como argumentos posicionales, pero 1.46.0 exige
 pasarlos por nombre. Los requirements fijan 1.45.3, compatible con esa
 llamada, hasta que se valide una actualización de FastAPI.
+
+La suite completa del backend con PostgreSQL 17 y Redis dedicados,
+sin reinicios durante la ejecución, terminó con
+`5698 passed, 4 skipped, 5 warnings in 2496.53s (0:41:36)`.
+
 Este ensayo **no acredita producción**.
