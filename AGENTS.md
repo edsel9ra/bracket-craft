@@ -26,6 +26,8 @@ Si este archivo contradice a la constitución, gana la constitución. Si contrad
 
 ## Stack
 
+- **Observabilidad 060 C:** [overlay local opcional](docs/despliegue-observabilidad.md#overlay-local-opcional), no combinar con el Compose de producción. Usar perfiles de reglas calibrados por entorno y credenciales dedicadas; cerrar incidencias solo con recuperación positiva, no con un `resolved` por ausencia de señal.
+
 - **Observabilidad 060 B:** [runbook](docs/despliegue-observabilidad.md), **079 → worker → API**. Mantén un único `app.modules.observability.sampler` por despliegue, sin credenciales del muestreador en API ni worker. Foto SQL MVCC de lectura cada 30 s, timeout SQL 250 ms y total 1 s; no expongas fotos fallidas o de más de 60 s. Candidatos de limpieza y trabajos activos son señales distintas. Rollback sin revertir 079 ni purgar colas.
 
 - **Observabilidad 060 A:** API opt-in con `OBSERVABILITY_ENABLED` y `OBSERVABILITY_TOKEN_FILE`; `/internal/metrics` solo colector autorizado por red privada, nunca en el proxy público. Compose producción invoca `app.modules.observability.server` para agregar los procesos API y retirar gauges de hijos muertos; no cambiar el lanzador por `uvicorn --workers` al activar métricas. Se registran plantillas de ruta y categorías fijas, no URLs, secretos ni IDs. Readiness y emisión Socket.IO conservan sus contratos. Regresiones backend: `test_observability_{http,relay,endpoint}.py`.

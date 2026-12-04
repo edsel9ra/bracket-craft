@@ -1,3 +1,4 @@
+.local-observability/
 .env
 .venv/
 __pycache__/

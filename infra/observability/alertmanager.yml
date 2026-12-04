@@ -1,0 +1,17 @@
+route:
+  receiver: fake-https
+  group_by: [env, component, condition, work_class, dependency, instance]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 1m
+
+receivers:
+  - name: fake-https
+    webhook_configs:
+      - url: https://receiver:9443/incidents
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials_file: /run/local-observability/receiver-token
+          tls_config:
+            ca_file: /run/local-observability/receiver.crt
