@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
 import asyncpg
@@ -209,3 +210,73 @@ async def test_rotation_transaction_times_out_without_waiting_for_writer(rotatio
         await db.execute("LOCK TABLE player_privacy_requests IN ROW EXCLUSIVE MODE")
         with pytest.raises(asyncpg.LockNotAvailableError):
             await rotation.run(url, "rotate", (OLD, NEW))
+
+
+async def test_verify_counts_independently_without_writes(rotation_db):
+    db, url = rotation_db
+    await _seed_rotation(db)
+    counts = await rotation.run(url, "rotate", (OLD, NEW))
+    before = await _snapshot(db)
+    assert await rotation.run(url, "verify", (NEW,)) == counts
+    with pytest.raises(asyncpg.PostgresError):
+        await rotation.run(url, "verify", (OLD,))
+    assert await _snapshot(db) == before
+
+
+async def test_verify_distinguishes_empty_database(rotation_db):
+    db, url = rotation_db
+    with pytest.raises(rotation.NoData):
+        await rotation.run(url, "verify", (NEW,))
+    assert await _snapshot(db) == ([], [])
+
+
+async def test_verify_detects_hmac_drift(rotation_db):
+    db, url = rotation_db
+    await _seed_rotation(db)
+    await db.execute("UPDATE players SET national_id_hmac = repeat('1', 64) WHERE national_id_hmac IS NOT NULL")
+    before = await _snapshot(db)
+    with pytest.raises(rotation.InconsistentData):
+        await rotation.run(url, "verify", (OLD,))
+    assert await _snapshot(db) == before
+
+
+async def test_verify_resolves_lost_commit_ack_without_retry(rotation_db, monkeypatch):
+    db, url = rotation_db
+    await _seed_rotation(db)
+    connect = asyncpg.connect
+    connections = 0
+
+    class LostCommitAck:
+        def __init__(self, connection):
+            self.connection = connection
+
+        def __getattr__(self, name):
+            return getattr(self.connection, name)
+
+        @asynccontextmanager
+        async def transaction(self, **options):
+            async with self.connection.transaction(**options):
+                yield
+            raise ConnectionError("lost commit acknowledgement")
+
+    async def connect_with_lost_ack(*args, **kwargs):
+        nonlocal connections
+        connections += 1
+        connection = await connect(*args, **kwargs)
+        return LostCommitAck(connection) if connections == 1 else connection
+
+    monkeypatch.setattr(rotation.asyncpg, "connect", connect_with_lost_ack)
+    with pytest.raises(ConnectionError):
+        await rotation.run(url, "rotate", (OLD, NEW))
+    assert connections == 1
+    assert await rotation.run(url, "verify", (NEW,)) == rotation.Counts(2, 2, 1, 3, 2)
+    with pytest.raises(asyncpg.PostgresError):
+        await rotation.run(url, "verify", (OLD,))
+
+
+def test_cli_verify_reports_empty_without_accreditation(cli_environment, monkeypatch, capsys):
+    monkeypatch.setattr(rotation, "run", AsyncMock(side_effect=rotation.NoData))
+    assert rotation.main(["verify"]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert "Sin datos para validar la clave" in captured.err

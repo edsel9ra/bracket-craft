@@ -135,7 +135,10 @@ async def run(admin_url: str, mode: str, keys: tuple[str, ...]) -> Counts:
             raise UnauthorizedRole
         if mode == "rotate":
             return await _rotate(connection, *keys)
-        raise NotImplementedError
+        if mode == "verify":
+            async with connection.transaction(isolation="repeatable_read", readonly=True):
+                return await _validated_counts(connection, *keys)
+        raise ValueError
     finally:
         await connection.close(timeout=10)
 
