@@ -2,15 +2,21 @@ import re
 from collections.abc import Callable
 from hmac import compare_digest
 from pathlib import Path
+from typing import Protocol
 
 from fastapi import APIRouter, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST
 
 from app.modules.observability.http import METRICS_PATH
-from app.modules.observability.metrics import Metrics
 
 TOKEN = re.compile(rb"[A-Za-z0-9_-]{32,512}")
 NO_STORE = {"Cache-Control": "no-store"}
+
+
+class MetricsSource(Protocol):
+    enabled: bool
+
+    def render(self) -> bytes: ...
 
 
 def read_token(path: Path | None) -> bytes | None:
@@ -36,7 +42,7 @@ def authorized(request: Request, token_file: Path | None) -> bool:
     return expected is not None and compare_digest(supplied, expected)
 
 
-def metrics_router(get_metrics: Callable[[], Metrics], get_token_file: Callable[[], Path | None]) -> APIRouter:
+def metrics_router(get_metrics: Callable[[], MetricsSource], get_token_file: Callable[[], Path | None]) -> APIRouter:
     router = APIRouter(include_in_schema=False)
 
     @router.get(METRICS_PATH)

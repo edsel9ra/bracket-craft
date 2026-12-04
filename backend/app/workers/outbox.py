@@ -4,6 +4,7 @@ import logging
 import signal
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Any
 
@@ -19,6 +20,8 @@ from app.core.email import (
 from app.core.config import get_settings
 from app.core.outbox import OUTBOX_STREAM, OUTBOX_STREAM_MAXLEN
 from app.modules.notifications.delivery import deliver_email, deliver_inbox
+from app.modules.observability.listener import private_listener
+from app.modules.observability.worker import Attempt, outbox_work_class, worker_metrics
 from app.modules.sanction_appeals.notifications import deliver_internal
 from app.modules.webhooks.catalog import REQUEST_TIMEOUT_SECONDS
 from app.modules.webhooks.delivery import build_client, deliver_webhook
@@ -111,49 +114,73 @@ async def process_once(redis: Redis | None = None) -> int:
             events = result.mappings().all()
 
         for event in events:
-            try:
-                if event["event_type"] == "NOTIFICATION_INBOX":
-                    await deliver_inbox(db, event)
-                elif event["event_type"] == "SANCTION_CASE_NOTICE_INTERNAL":
-                    await deliver_internal(db, event)
-                elif event["event_type"] == "SANCTION_CASE_NOTICE_EMAIL":
-                    async with db.begin():
-                        payload = (await db.execute(text("SELECT sanction_notice_email_payload(:id)"),
-                            {"id": event["id"]})).scalar_one()
-                    if payload is None:
-                        raise PermissionError("SANCTION_RECIPIENT_NOT_AUTHORIZED")
-                    await send_sanction_notice_email(recipient=payload["recipient"], case_id=payload["case_id"],
-                        notification_type=payload["type"], decision=payload["decision"], reason=payload["reason"])
-                    async with db.begin():
-                        await db.execute(text("SELECT record_sanction_email_delivery(:id)"), {"id": event["id"]})
-                elif event["event_type"] == "RECTIFICATION_DECISION_EMAIL":
-                    payload = event["payload"]
-                    await send_rectification_decision_email(payload["recipient"], payload["request_id"],
-                        payload["decision"], payload["reason"])
-                else:
-                    await publish_stream_event(redis, event)
-            except Exception as exc:
-                async with db.begin():
-                    await db.execute(
-                        text("SELECT fail_outbox_event(:id, :error)"),
-                        {"id": str(event["id"]), "error": str(exc)},
-                    )
-                continue
-
-            try:
-                async with db.begin():
-                    await db.execute(
-                        text("SELECT complete_outbox_event(:id)"),
-                        {"id": str(event["id"])},
-                    )
-            except Exception as exc:
-                logger.exception("No se pudo completar el evento outbox %s", event["id"])
-                async with db.begin():
-                    await db.execute(
-                        text("SELECT fail_outbox_event(:id, :error)"),
-                        {"id": str(event["id"]), "error": str(exc)},
-                    )
+            with worker_metrics().attempt(outbox_work_class(event["event_type"])) as attempt:
+                await _process_event(db, redis, event, attempt)
         return len(events)
+
+
+async def _fail_event(db, event, error, attempt: Attempt, *, delivery_failed: bool = True) -> None:
+    params = {"id": str(event["id"]), "error": error}
+    outcome = None
+    async with db.begin():
+        if attempt.metrics.enabled and attempt.work_class is not None:
+            outcome = (await db.execute(text("""
+                WITH transition AS MATERIALIZED (SELECT public.fail_outbox_event(:id, :error) AS changed)
+                SELECT CASE WHEN changed THEN current_setting('app.observability_transition', true) END
+                FROM transition
+            """), params)).scalar_one()
+        else:
+            await db.execute(text("SELECT fail_outbox_event(:id, :error)"), params)
+    if outcome in {"retry", "terminal"}:
+        attempt.result = outcome
+        if outcome == "terminal" and delivery_failed:
+            attempt.delivery("not_delivered_terminal")
+
+
+async def _complete_event(db, event, attempt: Attempt) -> None:
+    async with db.begin():
+        result = await db.execute(text("SELECT complete_outbox_event(:id)"), {"id": str(event["id"])})
+        changed = result.scalar_one() if attempt.metrics.enabled and attempt.work_class else False
+    if changed:
+        attempt.result = "success"
+
+
+async def _process_event(db, redis, event, attempt: Attempt) -> None:
+    accepted = False
+    try:
+        if event["event_type"] == "NOTIFICATION_INBOX":
+            await deliver_inbox(db, event)
+        elif event["event_type"] == "SANCTION_CASE_NOTICE_INTERNAL":
+            await deliver_internal(db, event)
+        elif event["event_type"] == "SANCTION_CASE_NOTICE_EMAIL":
+            async with db.begin():
+                payload = (await db.execute(text("SELECT sanction_notice_email_payload(:id)"),
+                    {"id": event["id"]})).scalar_one()
+            if payload is None:
+                raise PermissionError("SANCTION_RECIPIENT_NOT_AUTHORIZED")
+            await send_sanction_notice_email(recipient=payload["recipient"], case_id=payload["case_id"],
+                notification_type=payload["type"], decision=payload["decision"], reason=payload["reason"])
+            accepted = True
+            attempt.delivery("accepted")
+            async with db.begin():
+                await db.execute(text("SELECT record_sanction_email_delivery(:id)"), {"id": event["id"]})
+        elif event["event_type"] == "RECTIFICATION_DECISION_EMAIL":
+            payload = event["payload"]
+            await send_rectification_decision_email(payload["recipient"], payload["request_id"],
+                payload["decision"], payload["reason"])
+            attempt.delivery("accepted")
+        else:
+            await publish_stream_event(redis, event)
+            attempt.delivery("not_applicable")
+    except Exception as exc:
+        await _fail_event(db, event, str(exc), attempt, delivery_failed=not accepted and attempt.work_class != "outbox_relay")
+        return
+
+    try:
+        await _complete_event(db, event, attempt)
+    except Exception as exc:
+        logger.exception("No se pudo completar el evento outbox %s", event["id"])
+        await _fail_event(db, event, str(exc), attempt, delivery_failed=False)
 
 
 async def process_notification_emails() -> int:
@@ -168,39 +195,65 @@ async def process_notification_emails() -> int:
             events = result.mappings().all()
 
         for event in events:
-            try:
-                await deliver_email(
-                    db, event, base_url=get_settings().frontend_base_url, send=send_notification_email
-                )
-            except Exception as exc:
-                # Solo el id y el tipo de error: el mensaje del SMTP puede llevar el correo.
-                logger.warning("No se pudo enviar el correo del aviso %s: %s", event["id"], type(exc).__name__)
-                async with db.begin():
-                    await db.execute(
-                        text("SELECT fail_outbox_event(:id, :error)"),
-                        {"id": str(event["id"]), "error": type(exc).__name__},
-                    )
-                continue
-            async with db.begin():
-                await db.execute(text("SELECT complete_outbox_event(:id)"), {"id": str(event["id"])})
+            with worker_metrics().attempt("notification_email") as attempt:
+                await _process_notification_email(db, event, attempt)
         return len(events)
+
+
+async def _process_notification_email(db, event, attempt: Attempt) -> None:
+    accepted = False
+
+    async def send(*args):
+        nonlocal accepted
+        await send_notification_email(*args)
+        accepted = True
+        attempt.delivery("accepted")
+
+    try:
+        delivered = await deliver_email(db, event, base_url=get_settings().frontend_base_url, send=send)
+    except Exception as exc:
+        logger.warning("No se pudo enviar el correo del aviso %s: %s", event["id"], type(exc).__name__)
+        await _fail_event(db, event, type(exc).__name__, attempt, delivery_failed=not accepted)
+        return
+    if not delivered:
+        attempt.delivery("not_applicable")
+    await _complete_event(db, event, attempt)
 
 
 async def _deliver_webhook_event(client, event, *, resolve, timeout) -> None:
     # Cada entrega usa su propia sesión: un destino lento no retiene a las demás (RNF-001).
-    async with SessionFactory() as db:
-        try:
-            await deliver_webhook(
-                db, event, key=get_settings().webhook_secret_key, client=client, resolve=resolve, timeout=timeout
-            )
-        except Exception as exc:
-            # Solo el id y el tipo de error: nunca la URL ni el secreto (RNF-002).
-            logger.warning("No se pudo procesar la entrega de webhook %s: %s", event["id"], type(exc).__name__)
-            async with db.begin():
-                await db.execute(
-                    text("SELECT fail_outbox_event(:id, :error)"),
-                    {"id": str(event["id"]), "error": type(exc).__name__},
+    with worker_metrics().attempt("webhook") as attempt:
+        accepted = False
+
+        def accepted_by_receiver():
+            nonlocal accepted
+            accepted = True
+            attempt.delivery("accepted")
+
+        def confirmed_discard():
+            attempt.result = "success"
+            attempt.delivery("not_applicable")
+
+        async with SessionFactory() as db:
+            try:
+                outcome = await deliver_webhook(
+                    db, event, key=get_settings().webhook_secret_key, client=client, resolve=resolve, timeout=timeout,
+                    on_accepted=accepted_by_receiver, on_discarded=confirmed_discard,
                 )
+            except Exception as exc:
+                logger.warning("No se pudo procesar la entrega de webhook %s: %s", event["id"], type(exc).__name__)
+                await _fail_event(db, event, type(exc).__name__, attempt, delivery_failed=not accepted)
+                return
+        if outcome == "pending":
+            attempt.result = "retry"
+        elif outcome in {"failed", "rejected"}:
+            attempt.result = "terminal"
+            if not accepted:
+                attempt.delivery("not_delivered_terminal")
+        elif outcome == "delivered":
+            attempt.result = "success"
+            if not accepted:
+                attempt.delivery("not_applicable")
 
 
 async def dispatch_webhook_deliveries(
@@ -235,19 +288,25 @@ async def main():
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, stopping.set)
     try:
-        if get_settings().app_env.lower().strip() not in {"development", "dev", "local"}:
+        settings = get_settings()
+        if settings.app_env.lower().strip() not in {"development", "dev", "local"}:
             await validate_application_role()
-        redis = Redis.from_url(get_settings().redis_url, decode_responses=True)
-        try:
-            await asyncio.gather(
-                _run_loop(redis, stopping),
-                _run_account_email_loop(stopping),
-                _run_notification_email_loop(stopping),
-                _run_webhook_loop(stopping),
-                _run_privacy_loop(stopping),
-            )
-        finally:
-            await redis.aclose()
+        metrics = worker_metrics()
+        listener = private_listener(metrics, settings.observability_token_file,
+                                    settings.observability_listen_host, settings.observability_listen_port
+                                    ) if metrics.enabled else nullcontext()
+        with listener:
+            redis = Redis.from_url(settings.redis_url, decode_responses=True)
+            try:
+                await asyncio.gather(
+                    _run_loop(redis, stopping),
+                    _run_account_email_loop(stopping),
+                    _run_notification_email_loop(stopping),
+                    _run_webhook_loop(stopping),
+                    _run_privacy_loop(stopping),
+                )
+            finally:
+                await redis.aclose()
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
 
