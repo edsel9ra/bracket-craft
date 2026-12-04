@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import signal
 import time
 from collections.abc import Mapping
 from datetime import datetime, timezone
@@ -230,22 +231,32 @@ async def dispatch_webhook_deliveries(
 
 
 async def main():
-    if get_settings().app_env.lower().strip() not in {"development", "dev", "local"}:
-        await validate_application_role()
-    redis = Redis.from_url(get_settings().redis_url, decode_responses=True)
+    stopping = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, stopping.set)
     try:
-        await asyncio.gather(
-            _run_loop(redis), _run_account_email_loop(), _run_notification_email_loop(), _run_webhook_loop(),
-            _run_privacy_loop(),
-        )
+        if get_settings().app_env.lower().strip() not in {"development", "dev", "local"}:
+            await validate_application_role()
+        redis = Redis.from_url(get_settings().redis_url, decode_responses=True)
+        try:
+            await asyncio.gather(
+                _run_loop(redis, stopping),
+                _run_account_email_loop(stopping),
+                _run_notification_email_loop(stopping),
+                _run_webhook_loop(stopping),
+                _run_privacy_loop(stopping),
+            )
+        finally:
+            await redis.aclose()
     finally:
-        await redis.aclose()
+        loop.remove_signal_handler(signal.SIGTERM)
 
 
-async def _run_account_email_loop() -> None:
+async def _run_account_email_loop(stopping: asyncio.Event | None = None) -> None:
     # Bucle aparte: un SMTP lento o caído no retrasa la publicación de eventos
     # en tiempo real ni el latido del bucle del outbox (spec 039).
-    while True:
+    stopping = stopping if stopping is not None else asyncio.Event()
+    while not stopping.is_set():
         try:
             await process_account_email_jobs()
         except Exception:
@@ -253,9 +264,9 @@ async def _run_account_email_loop() -> None:
         await asyncio.sleep(1)
 
 
-async def _run_notification_email_loop() -> None:
+async def _run_notification_email_loop(stopping: asyncio.Event) -> None:
     # Bucle aparte: un SMTP lento no frena el tiempo real ni la bandeja (RNF-002).
-    while True:
+    while not stopping.is_set():
         try:
             await process_notification_emails()
         except Exception:
@@ -263,18 +274,21 @@ async def _run_notification_email_loop() -> None:
         await asyncio.sleep(1)
 
 
-async def _run_webhook_loop() -> None:
+async def _run_webhook_loop(stopping: asyncio.Event | None = None) -> None:
     # Bucle aparte con hasta 10 entregas a la vez: un destino lento no frena el
     # tiempo real, la bandeja, el correo ni los demás webhooks (spec 047, RNF-001).
     in_flight: set[asyncio.Task] = set()
     client = build_client()
+    stopping = stopping if stopping is not None else asyncio.Event()
     try:
-        while True:
+        while not stopping.is_set():
             try:
                 await dispatch_webhook_deliveries(client, in_flight)
             except Exception:
                 logger.exception("Error procesando entregas de webhooks")
-            await asyncio.sleep(1)
+            if not stopping.is_set():
+                await asyncio.sleep(1)
+        await asyncio.gather(*in_flight, return_exceptions=True)
     finally:
         for task in in_flight:
             task.cancel()
@@ -282,10 +296,11 @@ async def _run_webhook_loop() -> None:
         await client.aclose()
 
 
-async def _run_loop(redis: Redis) -> None:
+async def _run_loop(redis: Redis, stopping: asyncio.Event | None = None) -> None:
     last_heartbeat: float | None = None
     last_purge: float | None = None
-    while True:
+    stopping = stopping if stopping is not None else asyncio.Event()
+    while not stopping.is_set():
         # El bucle se considera detenido cuando no completa una vuelta en 90 s,
         # haya o no eventos; un fallo de dependencia con el bucle girando no
         # cuenta como detenido. Por eso el latido se publica al principio de
@@ -301,29 +316,36 @@ async def _run_loop(redis: Redis) -> None:
             await process_once(redis)
         except Exception:
             logger.exception("Error procesando outbox")
-        if purge_is_due(last_purge, now):
+        if not stopping.is_set() and purge_is_due(last_purge, now):
             last_purge = now
             try:
                 await purge_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga periódica")
+            if stopping.is_set():
+                break
             try:
                 await purge_account_recovery_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga de recuperación de contraseña")
+            if stopping.is_set():
+                break
             try:
                 await purge_webhook_deliveries_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga de entregas de webhooks")
+            if stopping.is_set():
+                break
             try:
                 await purge_privacy_secrets()
             except Exception:
                 logger.error("No se pudo completar la purga de expedientes privados")
-        await asyncio.sleep(1)
+        if not stopping.is_set():
+            await asyncio.sleep(1)
 
 
-async def _run_privacy_loop() -> None:
-    while True:
+async def _run_privacy_loop(stopping: asyncio.Event) -> None:
+    while not stopping.is_set():
         try:
             await process_privacy_once()
         except Exception:

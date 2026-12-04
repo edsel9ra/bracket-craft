@@ -71,7 +71,7 @@ Impacto y esfuerzo son estimaciones del informe original: S ≈ 1 spec pequeña 
 
 No son funciones nuevas, pero protegen las anteriores:
 
-- **Abierta — Rotación de `PLAYER_DATA_KEY`** y recifrado (002 fuera de alcance). El script de fechas de nacimiento no rota la clave. Necesaria antes de operar en producción con datos reales.
+- **Resuelta — Rotación de `PLAYER_DATA_KEY`** y recifrado en la [spec 059](../specs/059-rotacion-clave-datos-jugador/spec.md), aceptada el 2026-12-04. La CLI administrativa y el [runbook](rotacion-clave-datos-jugador.md) cubren el corte, la verificación, la reversión y la restauración aislada. Sin despliegue productivo acreditado.
 - **Abierta — Observabilidad:** métricas y alertas del worker (004, 009, 011). El bucle de outbox publica un latido para detectar bloqueos; no mide por sí solo la salud de las dependencias ni de las entregas.
 - **Abierta — Escalado del tiempo real:** adaptador Redis para Socket.IO y prueba con proxy real y varios workers. La API sigue instanciando Socket.IO sin ese adaptador.
 - **Abierta — ESLint y CSP:** reactivar las 12 reglas desactivadas y diseñar una política `script-src` por nonce ([seguridad HTTP](seguridad-http-ci.md)).
@@ -84,7 +84,7 @@ No son funciones nuevas, pero protegen las anteriores:
 1. **Corto plazo y competición:** F3, F5, F11, F14, F2 y F12 implementadas y aceptadas.
 2. **Tiempo real:** F8 → F1 → F13 implementadas y aceptadas. **Abiertas:** observabilidad, escalado y validación de carga y proxy (§4).
 3. **Gobierno:** enmienda 2.0.0 aplicada; F4, F6 y F9 implementadas y aceptadas.
-4. **Cuenta y cumplimiento:** F18–F23 implementadas y aceptadas. **Abierta:** rotación de claves (§4).
+4. **Cuenta y cumplimiento:** F18–F23 implementadas y aceptadas; rotación de `PLAYER_DATA_KEY` resuelta con la 059 (§4).
 5. **Abiertas también:** las demás deudas de §4 (ESLint/CSP, imágenes y dependencias).
 
 ## 6. Decisiones del propietario (2026-11-12)
