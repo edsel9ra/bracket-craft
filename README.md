@@ -306,16 +306,10 @@ export COMPOSE="docker compose -f docker-compose.yml -f docker-compose.productio
 
 ### Reversión
 
-- **Antes de 017:** restaura la copia de seguridad y despliega la imagen anterior.
+- **Antes de 017:** si la migración no llegó a aplicarse, conserva el estado existente. Si hace falta recuperar la copia, [restáurala en aislamiento](docs/rotacion-clave-datos-jugador.md#2-restauración-aislada-y-reconciliación); no la cargues sobre el servicio activo.
 
-  ```sh
-  $COMPOSE stop api worker
-  $COMPOSE exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner' < "$HOME/backup-pre017.dump"
-  $COMPOSE up -d api worker
-  ```
-
-- **Entre 017 y 018:** la aplicación antigua no puede insertar la fecha porque la 017 revocó el permiso. No vuelvas a la imagen antigua sobre el esquema intermedio: corrige la clave o los datos y reintenta el backfill. Para una reversión total, restaura la copia previa a la 017 y despliega la imagen anterior.
-- **Después de 018:** no hay vuelta atrás de código; solo *forward-fix* con una migración nueva. No edites la 018 ni restaures la fecha en claro a mano. Los snapshots anteriores a la 017 pueden contenerla: su tratamiento y la rotación de `PLAYER_DATA_KEY` son deuda separada.
+- **Entre 017 y 018:** la aplicación antigua no puede insertar la fecha porque la 017 revocó el permiso. No vuelvas a la imagen antigua sobre el esquema intermedio: corrige la clave o los datos y reintenta el backfill. Para valorar una recuperación desde la copia previa a 017, restáurala solo en aislamiento.
+- **Después de 018:** no hay vuelta atrás de código; solo *forward-fix* con una migración nueva. No edites la 018 ni restaures la fecha en claro a mano. Los snapshots anteriores a la 017 pueden contenerla: sigue el [runbook de rotación y restauración aislada](docs/rotacion-clave-datos-jugador.md).
 - **Fallo de la 018:** es transaccional; corrige los pendientes, reintenta el backfill y vuelve a ejecutar la 018. Si el backfill reporta una fecha imposible, corrige los datos reportados (solo ids internos) y reanuda.
 
 ## Migración 013: reescritura por texto ya aplicada (riesgo documentado)
@@ -1252,7 +1246,7 @@ La autorización efectiva es **RBAC por organización** (roles y permisos de la 
 
 Toda escritura valida `Origin` y `Referer` **por separado**: sin ninguna de las dos se admite (renderizado en servidor y clientes externos); si cualquiera está presente y no es un origen permitido, responde **403**, aunque la otra sí lo esté. Un `Referer` vacío o no parseable también se rechaza. Un proxy que reescriba `Referer` a un host interno debe permitir ese origen o retirar la cabecera; de lo contrario sus escrituras serán rechazadas.
 
-La fecha de nacimiento se almacena cifrada con `PLAYER_DATA_KEY` y el rol de aplicación no puede leer el texto cifrado (patrón *write-only*, igual que el documento). Desde la migración 017 tampoco puede leer ni insertar la fecha en claro; solo escribe el campo cifrado y la edad derivada. La API y el Workspace exponen la edad (`age` solo en `GET /tournaments/{id}/rosters`), nunca la fecha completa. La exposición declarada —la edad y el año de referencia permiten inferir el año de nacimiento— es el mismo dato derivado que la proyección pública ya mostraba. La rotación de `PLAYER_DATA_KEY` y el tratamiento de copias anteriores a la 017 son deuda separada.
+La fecha de nacimiento se almacena cifrada con `PLAYER_DATA_KEY` y el rol de aplicación no puede leer el texto cifrado (patrón *write-only*, igual que el documento). Desde la migración 017 tampoco puede leer ni insertar la fecha en claro; solo escribe el campo cifrado y la edad derivada. La API y el Workspace exponen la edad (`age` solo en `GET /tournaments/{id}/rosters`), nunca la fecha completa. La exposición declarada —la edad y el año de referencia permiten inferir el año de nacimiento— es el mismo dato derivado que la proyección pública ya mostraba. No cambies solo la variable: la [rotación de `PLAYER_DATA_KEY` (059)](docs/rotacion-clave-datos-jugador.md) requiere recifrado, verificación y una ventana con los escritores detenidos.
 
 La administración global está separada del workspace en `/admin`. Requiere un registro en `platform_admins`; para el primer arranque local se puede indicar `PLATFORM_ADMIN_EMAIL` en `.env` después de registrar la cuenta. Las acciones de usuarios, organizaciones y membresías se auditan en `platform_audit_logs` y no permiten editar directamente resultados ni versiones publicadas.
 

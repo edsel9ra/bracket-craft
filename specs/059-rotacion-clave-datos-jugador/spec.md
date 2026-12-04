@@ -1,6 +1,6 @@
 # Spec 059 — Rotación de la clave de datos de jugador
 
-Estado: aprobada el 2026-12-03 («Apruebo la spec 059»). Plan y tareas aprobados el 2026-12-03.
+Estado: implementada y aceptada el 2026-12-04 («Acepto 059»). Spec, plan y tareas aprobados el 2026-12-03.
 
 ## Decisiones del usuario (2026-12-03)
 
