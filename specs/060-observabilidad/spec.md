@@ -1,6 +1,6 @@
 # Spec 060 — Observabilidad de la plataforma y el worker
 
-Estado: borrador.
+Estado: aprobada el 2026-12-04 («Apruebo la spec 060»).
 
 ## Decisiones del usuario (2026-12-04)
 
