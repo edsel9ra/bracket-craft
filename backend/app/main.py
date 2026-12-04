@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import iter_route_contexts
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
 
@@ -172,6 +173,16 @@ async def _load_role_fingerprint(db, organization_id: UUID, user_id: UUID) -> st
 
 @sio.event
 async def connect(sid, environ, auth):
+    try:
+        accepted = await _connect_socket(sid, environ, auth)
+    except Exception:
+        metrics.observe_socket("rejected", len(connected_socket_sessions))
+        raise
+    metrics.observe_socket("accepted" if accepted else "rejected", len(connected_socket_sessions))
+    return accepted
+
+
+async def _connect_socket(sid, environ, auth):
     if not isinstance(auth, dict):
         return False
 
@@ -266,7 +277,8 @@ async def connect(sid, environ, auth):
 
 @sio.event
 async def disconnect(sid):
-    connected_socket_sessions.pop(sid, None)
+    if connected_socket_sessions.pop(sid, None) is not None:
+        metrics.observe_socket("closed", len(connected_socket_sessions))
     private_delivery.forget(sid)
 
 
@@ -470,7 +482,7 @@ async def emit_gap_resync(reason: str, sessions: dict[str, dict] | None = None) 
     payload = {"event_id": new_resync_event_id(), "reason": reason}
     for room in rooms:
         try:
-            await sio.emit(RESYNC, payload, room=room)
+            await _emit_resync(reason, payload, room=room)
         except Exception:
             logger.exception("No se pudo emitir RESYNC %s en %s", reason, room)
     await private_delivery.control(private_sessions, reason)
@@ -487,9 +499,18 @@ async def emit_join_resync(sid: str) -> None:
         return
     payload = {"event_id": new_resync_event_id(), "reason": "JOIN"}
     try:
-        await sio.emit(RESYNC, payload, to=sid)
+        await _emit_resync("JOIN", payload, to=sid)
     except Exception:
         logger.exception("No se pudo emitir RESYNC JOIN al socket %s", sid)
+
+
+async def _emit_resync(reason, payload, **destination):
+    try:
+        await sio.emit(RESYNC, payload, **destination)
+    except Exception:
+        metrics.observe_resync(reason, "error")
+        raise
+    metrics.observe_resync(reason, "emitted")
 
 
 def parse_run_id(info) -> str | None:
@@ -627,9 +648,11 @@ async def relay_loop(redis_factory=Redis.from_url, stop: asyncio.Event | None = 
                     emit_gap_resync,
                     current_run_id,
                 )
+                metrics.observe_relay_cycle("ok")
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            metrics.observe_relay_cycle("read_error" if isinstance(exc, RedisError) else "other_error")
             if stop is not None and stop.is_set():
                 break
             await asyncio.sleep(RELAY_RETRY_SECONDS)
@@ -685,7 +708,10 @@ async def revalidate_socket_sessions_cycle():
 
 
 async def _emit_private(event, payload, *, to):
-    await sio.emit(event, payload, to=to)
+    if event == RESYNC:
+        await _emit_resync(payload["reason"], payload, to=to)
+    else:
+        await sio.emit(event, payload, to=to)
 
 
 async def _disconnect_private(sid):
