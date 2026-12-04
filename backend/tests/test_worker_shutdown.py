@@ -1,10 +1,46 @@
 import asyncio
 import signal
+import socket
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.modules.observability.worker import WorkerMetrics
 from app.workers import outbox
+
+
+async def test_worker_processes_outbox_when_metrics_port_is_busy(monkeypatch, caplog):
+    metrics = WorkerMetrics(enabled=True)
+    redis = AsyncMock()
+    process = AsyncMock()
+    monkeypatch.setattr(outbox, "worker_metrics", lambda: metrics)
+    monkeypatch.setattr(outbox.Redis, "from_url", Mock(return_value=redis))
+    monkeypatch.setattr(outbox, "process_once", process)
+    monkeypatch.setattr(outbox, "publish_heartbeat", Mock())
+    monkeypatch.setattr(outbox, "purge_is_due", Mock(return_value=False))
+
+    async def stop_after_processing(redis, stopping):
+        async def process_then_stop(redis):
+            stopping.set()
+        process.side_effect = process_then_stop
+        await run_loop(redis, stopping)
+
+    run_loop = outbox._run_loop
+    monkeypatch.setattr(outbox, "_run_loop", stop_after_processing)
+    for name in ("_run_account_email_loop", "_run_notification_email_loop", "_run_webhook_loop", "_run_privacy_loop"):
+        monkeypatch.setattr(outbox, name, AsyncMock())
+
+    with socket.create_server(("127.0.0.1", 0)) as busy:
+        host, port = busy.getsockname()
+        monkeypatch.setattr(outbox, "get_settings", lambda: SimpleNamespace(
+            app_env="development", observability_token_file=None, observability_listen_host=host,
+            observability_listen_port=port, redis_url="redis://unused",
+        ))
+        await outbox.main()
+    process.assert_awaited_once_with(redis)
+    redis.aclose.assert_awaited_once()
+    assert "No se pudo abrir el listener de métricas" in caplog.text
 
 
 async def test_sigterm_finishes_a_running_batch_without_claiming_another(monkeypatch):

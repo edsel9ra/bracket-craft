@@ -4,7 +4,7 @@ import logging
 import signal
 import time
 from collections.abc import Mapping
-from contextlib import nullcontext
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from typing import Any
 
@@ -292,10 +292,15 @@ async def main():
         if settings.app_env.lower().strip() not in {"development", "dev", "local"}:
             await validate_application_role()
         metrics = worker_metrics()
-        listener = private_listener(metrics, settings.observability_token_file,
-                                    settings.observability_listen_host, settings.observability_listen_port
-                                    ) if metrics.enabled else nullcontext()
-        with listener:
+        with ExitStack() as listeners:
+            if metrics.enabled:
+                try:
+                    listeners.enter_context(private_listener(
+                        metrics, settings.observability_token_file,
+                        settings.observability_listen_host, settings.observability_listen_port,
+                    ))
+                except OSError as error:
+                    logger.error("No se pudo abrir el listener de métricas del worker (errno=%s)", error.errno)
             redis = Redis.from_url(settings.redis_url, decode_responses=True)
             try:
                 await asyncio.gather(

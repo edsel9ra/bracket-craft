@@ -23,7 +23,10 @@ público, aunque reciba un bearer válido.
    `OBSERVABILITY_LISTEN_HOST` y `OBSERVABILITY_LISTEN_PORT` (por defecto
    `127.0.0.1:9100`). Para un colector remoto, configura la dirección y el
    acceso de la red privada en el despliegue de Operación; no añadas puertos
-   publicados a Compose. En producción, el colector debe usar HTTPS.
+   publicados a Compose. En producción, el colector debe usar HTTPS. Si el
+   listener del worker no puede abrir el socket (por ejemplo, un puerto
+   ocupado), el worker registra el fallo y sigue procesando sin servir sus
+   métricas. Corrige la configuración y reinicia el worker para recuperarlas.
 4. Arranca **un solo muestreador por despliegue** con la imagen del backend y el
    comando `python -m app.modules.observability.sampler`. No lo ejecutes en las
    réplicas del worker ni de la API. Tras la 079, aprovisiona la credencial de
