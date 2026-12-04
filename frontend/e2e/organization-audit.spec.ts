@@ -145,20 +145,17 @@ test('the detail dialog is keyboard operable and links only to accessible entiti
   await expect(unknown).toBeFocused();
 });
 
-test('sanction cases link with VIEW_SANCTION_CASES; without the audit permission there is no menu entry nor request', async ({ page }) => {
+test('sanction cases link with VIEW_SANCTION_CASES', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = new AuditFixture(); fixture.permissions = ['VIEW_ORGANIZATION_AUDIT', 'VIEW_SANCTION_CASES'];
   await open(page, fixture);
   await expect(rows(page).nth(1).getByRole('link')).toHaveAttribute('href', `/workspace/sanctions?case=${fixture.caseId}`);
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('without the audit permission there is no menu entry nor request', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const denied = new AuditFixture(); denied.permissions = ['VIEW_SANCTION_CASES'];
-  await page.route('**/api/v1/**', (route) => denied.handle(route));
-  await page.goto('/');
-  await page.waitForFunction(() => {
-    const root = document.querySelector('#__nuxt') as HTMLElement & { __vue_app__?: { config: { globalProperties: { $nuxt: { isHydrating: boolean } } } } };
-    return root?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false;
-  });
-  await navigate(page, '/workspace/audit');
+  await open(page, denied);
   await expect(page.getByRole('alert')).toContainText('No tienes permiso para ver la auditoría');
   await expect(page.getByRole('link', { name: 'Auditoría', exact: true })).toHaveCount(0);
   expect(denied.audits()).toEqual([]);
