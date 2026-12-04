@@ -1,0 +1,91 @@
+rule_files: [rules.json]
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: up{env="local",service="sampler",instance="sampler-1"}
+        values: 1x40
+      - series: bracket_craft_queue_sample_timestamp_seconds{env="local",service="sampler",instance="sampler-1"}
+        values: 0+15x10 stale _x8 300+15x20
+      - series: bracket_craft_queue_jobs{env="local",service="sampler",instance="sampler-1",work_class="webhook",state="eligible"}
+        values: 3x10 stale _x8 0x20
+      - series: bracket_craft_queue_oldest_eligible_age_seconds{env="local",service="sampler",instance="sampler-1",work_class="webhook"}
+        values: 180x10 stale _x8 0x20
+      - series: bracket_craft_queue_jobs{env="local",service="sampler",instance="sampler-1",work_class="account_email",state="deferred"}
+        values: 4x40
+    promql_expr_test:
+      - expr: 'count(ALERTS{condition="queue_backlog",phase="problem",alertstate="firing"})'
+        eval_time: 2m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'ALERTS{condition="queue_backlog",phase="recovery",alertstate="firing"}'
+        eval_time: 4m
+        exp_samples: []
+      - expr: 'count(ALERTS{condition="missing_signal",component="sampler",phase="problem",alertstate="firing"})'
+        eval_time: 4m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{condition="queue_backlog",phase="recovery",alertstate="firing",work_class="webhook"})'
+        eval_time: 7m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - interval: 15s
+    input_series:
+      - series: up{env="local",service="worker",instance="worker-1"}
+        values: 1x32
+      - series: bracket_craft_worker_heartbeat_timestamp_seconds{env="local",service="worker",instance="worker-1"}
+        values: 0x10 stale _x4 240+15x16
+      - series: bracket_craft_worker_deliveries_total{env="local",service="worker",instance="worker-1",work_class="account_email",result="not_delivered_terminal"}
+        values: 0x2 1x18 0x20
+      - series: bracket_craft_worker_deliveries_total{env="local",service="worker",instance="worker-1",work_class="outbox_relay",result="not_delivered_terminal"}
+        values: 0 0+25x32
+    promql_expr_test:
+      - expr: 'count(ALERTS{condition="stale_heartbeat",phase="problem",alertstate="firing"})'
+        eval_time: 2m15s
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'ALERTS{condition="stale_heartbeat",phase="recovery",alertstate="firing"}'
+        eval_time: 3m30s
+        exp_samples: []
+      - expr: 'count(ALERTS{condition="stale_heartbeat",phase="recovery",alertstate="firing"})'
+        eval_time: 5m
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{condition="terminal_delivery",phase="problem",alertstate="firing"})'
+        eval_time: 1m30s
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: 'count(ALERTS{condition="terminal_delivery",phase="recovery",alertstate="firing",work_class="account_email"})'
+        eval_time: 7m
+        exp_samples: [{labels: '{}', value: 1}]
+
+  - interval: 15s
+    input_series:
+      - series: up{env="local",service="api",instance="api-1"}
+        values: 1x40
+      - series: up{env="local",service="readiness",instance="readiness-1"}
+        values: 1x40
+      - series: bracket_craft_dependency_checks_total{env="local",service="api",instance="api-1",dependency="redis",result="error"}
+        values: 0+1x16 16x24
+      - series: bracket_craft_dependency_checks_total{env="local",service="api",instance="api-1",dependency="redis",result="ok"}
+        values: 0x16 0+1x24
+      - series: bracket_craft_postgres_pool_timeouts_total{env="local",service="api",instance="api-1"}
+        values: 0+1x16 16x24
+      - series: bracket_craft_relay_cycles_total{env="local",service="api",instance="api-1",result="ok"}
+        values: 0+1x40
+      - series: bracket_craft_relay_cycles_total{env="local",service="api",instance="api-1",result="read_error"}
+        values: 0+1x16 16x24
+      - series: bracket_craft_relay_resync_total{env="local",service="api",instance="api-1",reason="JOIN",result="emitted"}
+        values: 0+25x40
+      - series: bracket_craft_http_requests_total{env="local",service="api",instance="api-1",route="/public",result="5xx"}
+        values: 0+5x16 80x24
+      - series: bracket_craft_http_requests_total{env="local",service="api",instance="api-1",route="/public",result="2xx"}
+        values: 0+10x40
+      - series: bracket_craft_http_requests_total{env="local",service="api",instance="api-1",route="/health/ready",result="5xx"}
+        values: 0+500x40
+      - series: bracket_craft_http_request_duration_seconds_bucket{env="local",service="api",instance="api-1",route="/public",le="0.25"}
+        values: 0+15x40
+      - series: bracket_craft_http_request_duration_seconds_bucket{env="local",service="api",instance="api-1",route="/public",le="+Inf"}
+        values: 0+15x40
+    promql_expr_test:
+      - expr: 'count(ALERTS{condition=~"dependency_unavailable|postgres_pool|relay_degraded|http_degraded",phase="problem",alertstate="firing"})'
+        eval_time: 3m
+        exp_samples: [{labels: '{}', value: 4}]
+      - expr: 'count(ALERTS{condition=~"dependency_unavailable|postgres_pool|relay_degraded|http_degraded",phase="recovery",alertstate="firing"})'
+        eval_time: 9m
+        exp_samples: [{labels: '{}', value: 4}]

@@ -1,0 +1,7 @@
+modules:
+  readiness:
+    prober: http
+    timeout: 3s
+    http:
+      valid_status_codes: [200]
+      follow_redirects: false

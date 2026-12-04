@@ -1,0 +1,125 @@
+x-monitor: &monitor
+  profiles: [observability]
+  entrypoint: [/bin/sh, /opt/local-only.sh]
+  environment: &local-env
+    APP_ENV: ${APP_ENV:-development}
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  networks: [observability]
+
+services:
+  api:
+    entrypoint: [/bin/sh, /opt/local-only.sh]
+    environment:
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_TOKEN_FILE: /run/local-observability/bearer
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/bearer:/run/local-observability/bearer:ro
+    networks: [default, observability]
+
+  worker:
+    entrypoint: [/bin/sh, /opt/local-only.sh]
+    environment:
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_TOKEN_FILE: /run/local-observability/bearer
+      OBSERVABILITY_LISTEN_HOST: "0.0.0.0"
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/bearer:/run/local-observability/bearer:ro
+    networks: [default, observability]
+
+  sampler:
+    <<: *monitor
+    build: ./backend
+    entrypoint: [/bin/sh, /opt/local-only.sh]
+    command: [python, -m, app.modules.observability.sampler]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      OBSERVABILITY_ENABLED: "true"
+      OBSERVABILITY_LISTEN_HOST: "0.0.0.0"
+      OBSERVABILITY_TOKEN_FILE: /run/local-observability/bearer
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/bearer:/run/local-observability/bearer:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/sampler-dsn:/run/local-observability/sampler-dsn:ro
+    networks: [default, observability]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  prometheus:
+    <<: *monitor
+    image: quay.io/prometheus/prometheus:v3.11.3@sha256:c0b857aead0d5793aa566adb8f49a9983d6f6031652098759d521a330cfa050f
+    command: [/bin/prometheus, --config.file=/etc/observability/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=1d]
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ./infra/observability:/etc/observability:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/bearer:/run/local-observability/bearer:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/rules.json:/run/local-observability/rules.json:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+
+  blackbox:
+    <<: *monitor
+    image: quay.io/prometheus/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
+    command: [/bin/blackbox_exporter, --config.file=/etc/observability/blackbox.yml]
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ./infra/observability/blackbox.yml:/etc/observability/blackbox.yml:ro
+    depends_on: [prometheus]
+
+  alertmanager:
+    <<: *monitor
+    image: quay.io/prometheus/alertmanager:v0.32.0@sha256:58e117eabccebbff04e6643a3432d6315a2cc3a8c24ab5849bc628886bf08857
+    command: [/bin/alertmanager, --config.file=/etc/observability/alertmanager.yml, --storage.path=/alertmanager, --cluster.listen-address=]
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ./infra/observability/alertmanager.yml:/etc/observability/alertmanager.yml:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/receiver-token:/run/local-observability/receiver-token:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/receiver.crt:/run/local-observability/receiver.crt:ro
+    depends_on: [prometheus]
+
+  receiver:
+    <<: *monitor
+    image: mirror.gcr.io/library/python:3.14.10-alpine3.24@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+    user: "65534:65534"
+    command: [python, -B, /opt/receiver.py]
+    read_only: true
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ./infra/observability/receiver.py:/opt/receiver.py:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/receiver-token:/run/local-observability/receiver-token:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/receiver.crt:/run/local-observability/receiver.crt:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/receiver.key:/run/local-observability/receiver.key:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/state:/state
+    depends_on: [prometheus]
+
+  grafana:
+    <<: *monitor
+    image: grafana/grafana:12.4.3@sha256:2e986801428cd689c2358605289c90ab37d2b39e24808874971f54c99bcdc412
+    command: [/run.sh]
+    environment:
+      <<: *local-env
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/local-observability/grafana-password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+    ports: ["127.0.0.1:3101:3000"]
+    networks: [observability, grafana-loopback]
+    volumes:
+      - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${OBS_LOCAL_DIR:-./.local-observability}/grafana-password:/run/local-observability/grafana-password:ro
+    depends_on: [prometheus]
+
+networks:
+  observability:
+    internal: true
+  grafana-loopback:

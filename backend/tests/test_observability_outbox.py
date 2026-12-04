@@ -61,7 +61,8 @@ async def test_outbox_attempt_and_delivery_are_independent(monkeypatch, mode, at
     output = metrics.render().decode()
     assert "synthetic-private" not in output
     for series, result in (("attempts", attempt), ("deliveries", delivery)):
-        lines = [line for line in output.splitlines() if line.startswith(f"bracket_craft_worker_{series}_total{{")]
+        lines = [line for line in output.splitlines()
+                 if line.startswith(f"bracket_craft_worker_{series}_total{{") and 'work_class="outbox_relay"' in line]
         assert lines == ([] if result is None else [f'bracket_craft_worker_{series}_total{{result="{result}",work_class="outbox_relay"}} 1.0'])
 
 
@@ -90,6 +91,8 @@ async def test_webhook_disposition_is_not_equivalent_to_delivery(monkeypatch, st
     output = metrics.render().decode()
     assert f'bracket_craft_worker_attempts_total{{result="{attempt}",work_class="webhook"}} 1.0' in output
     if delivery is None:
-        assert "bracket_craft_worker_deliveries_total{" not in output
+        assert 'bracket_craft_worker_deliveries_total{result="not_delivered_terminal",work_class="webhook"} 0.0' in output
+        assert 'bracket_craft_worker_deliveries_total{result="accepted",work_class="webhook"}' not in output
+        assert 'bracket_craft_worker_deliveries_total{result="not_applicable",work_class="webhook"}' not in output
     else:
         assert f'bracket_craft_worker_deliveries_total{{result="{delivery}",work_class="webhook"}} 1.0' in output

@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 5s
+  external_labels:
+    env: local
+
+rule_files: [/run/local-observability/rules.json]
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+scrape_configs:
+  - job_name: application
+    metrics_path: /internal/metrics
+    authorization:
+      credentials_file: /run/local-observability/bearer
+    static_configs:
+      - targets: [api:8000]
+        labels: {env: local, service: api, instance: api-1}
+      - targets: [worker:9100]
+        labels: {env: local, service: worker, instance: worker-1}
+      - targets: [sampler:9100]
+        labels: {env: local, service: sampler, instance: sampler-1}
+  - job_name: readiness
+    metrics_path: /probe
+    scrape_interval: 30s
+    params:
+      module: [readiness]
+      target: ["http://api:8000/health/ready"]
+    static_configs:
+      - targets: [blackbox:9115]
+        labels: {env: local, service: readiness, instance: readiness-1}

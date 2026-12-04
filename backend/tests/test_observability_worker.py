@@ -133,7 +133,8 @@ async def test_account_mail_separates_delivery_from_transition(monkeypatch, sent
     payload = metrics.render().decode()
     assert f'bracket_craft_worker_attempts_total{{result="{result}",work_class="account_email"}} 1.0' in payload
     if delivery is None:
-        assert "worker_deliveries_total{" not in payload
+        assert 'bracket_craft_worker_deliveries_total{result="not_delivered_terminal",work_class="account_email"} 0.0' in payload
+        assert 'bracket_craft_worker_deliveries_total{result="accepted",work_class="account_email"}' not in payload
     else:
         assert f'bracket_craft_worker_deliveries_total{{result="{delivery}",work_class="account_email"}} 1.0' in payload
     assert "private-id" not in payload

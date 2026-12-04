@@ -1,0 +1,17 @@
+{
+  "uid": "bracket-platform",
+  "title": "Bracket Craft — Observabilidad local",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {"id": 1, "title": "Elegibles por clase (vacía = 0, sin foto = sin datos)", "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "bracket_craft_queue_jobs{state=\"eligible\"}", "legendFormat": "{{work_class}}"}]},
+    {"id": 2, "title": "Edad del trabajo elegible más antiguo (s)", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "bracket_craft_queue_oldest_eligible_age_seconds", "legendFormat": "{{work_class}}"}]},
+    {"id": 3, "title": "Scrape y readiness (1 disponible, 0 fallo, sin datos ausente)", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "up", "legendFormat": "scrape {{instance}}"}, {"refId": "B", "expr": "probe_success", "legendFormat": "probe {{instance}}"}]},
+    {"id": 4, "title": "Frescura de latido y foto (s)", "type": "timeseries", "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "time() - bracket_craft_worker_heartbeat_timestamp_seconds", "legendFormat": "latido {{instance}}"}, {"refId": "B", "expr": "time() - bracket_craft_queue_sample_timestamp_seconds", "legendFormat": "foto"}]},
+    {"id": 5, "title": "API: peticiones/s, p95 y dependencias", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "sum by(result) (rate(bracket_craft_http_requests_total[2m]))", "legendFormat": "HTTP {{result}}/s"}, {"refId": "B", "expr": "histogram_quantile(0.95,sum by(le) (rate(bracket_craft_http_request_duration_seconds_bucket[2m])))", "legendFormat": "p95 (s)"}, {"refId": "C", "expr": "sum by(dependency,result) (increase(bracket_craft_dependency_checks_total[2m]))", "legendFormat": "{{dependency}} {{result}}"}]},
+    {"id": 6, "title": "Worker: intentos, efectos y limpieza activa", "type": "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "sum by(work_class,result) (increase(bracket_craft_worker_attempts_total[5m]))", "legendFormat": "{{work_class}} {{result}}"}, {"refId": "B", "expr": "sum by(work_class,result) (increase(bracket_craft_worker_deliveries_total[5m]))", "legendFormat": "efecto {{work_class}} {{result}}"}, {"refId": "C", "expr": "sum(bracket_craft_worker_privacy_jobs_in_progress)", "legendFormat": "limpieza activa"}]},
+    {"id": 7, "title": "Socket.IO y relay", "type": "timeseries", "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8}, "datasource": {"uid": "bracket-local"}, "targets": [{"refId": "A", "expr": "sum(bracket_craft_socket_active_connections)", "legendFormat": "conexiones activas"}, {"refId": "B", "expr": "sum by(reason) (increase(bracket_craft_relay_resync_total[2m]))", "legendFormat": "RESYNC {{reason}}"}, {"refId": "C", "expr": "sum by(result) (increase(bracket_craft_relay_cycles_total[2m]))", "legendFormat": "relay {{result}}"}]}
+  ]
+}

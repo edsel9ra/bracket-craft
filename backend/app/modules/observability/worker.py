@@ -57,6 +57,9 @@ class WorkerMetrics:
         self.attempts = Counter("worker_attempts", "Worker attempts by confirmed transition.", **options)
         self.duration = Histogram("worker_attempt_duration_seconds", "Worker attempt duration.", **options)
         self.deliveries = Counter("worker_deliveries", "Worker effects, not end-recipient confirmation.", **options)
+        if enabled:
+            for work_class in ("notification_email", "webhook", "account_email"):
+                self.deliveries.labels(work_class, "not_delivered_terminal")
         self.privacy_in_progress = Gauge(
             "worker_privacy_jobs_in_progress", "Private object cleanup in progress.",
             namespace="bracket_craft", registry=self.registry,
