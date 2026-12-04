@@ -2,6 +2,10 @@
 
 Estado: borrador.
 
+## Decisiones del usuario (2026-12-04)
+
+El usuario respondió «Las recomendadas». Las decisiones DA-1 (b), DA-2 (a), DA-3 (b), DA-4 (b) y DA-5 (b) se incorporan en RF-002 y RF-003 (cobertura), RF-006 (formato y exposición), RF-007 (destino y políticas de alerta) y RNF-004 (stack local y producción).
+
 ## Contexto y objetivo
 
 El [informe de funciones adicionales](../../docs/informe-funciones-adicionales.md#4-deuda-técnica-que-conviene-programar-junto-a-estas-funciones) deja abiertas las métricas y alertas del worker. El latido ayuda a detectar un bucle bloqueado, pero no distingue una cola inactiva de un problema al reclamar, reintentar o entregar trabajos. Operación necesita detectar y localizar degradaciones de la API, el worker, el tiempo real y sus dependencias sin consultar datos de usuarios u organizaciones.
@@ -22,7 +26,7 @@ El [informe de funciones adicionales](../../docs/informe-funciones-adicionales.m
 ## Roles y visibilidad
 
 - **Operación autorizada:** puede consultar señales agregadas y recibir alertas del entorno a su cargo.
-- **Colector autorizado, si se adopta:** solo puede obtener las señales operativas previstas; no accede a datos de negocio.
+- **Colector autorizado:** solo puede obtener las señales operativas previstas; no accede a datos de negocio.
 - **Público, miembros y administradores de organizaciones, y administradores de plataforma:** sus roles de producto no conceden acceso a la telemetría. No se amplían proyecciones públicas ni permisos por organización.
 
 ## Historias de usuario
@@ -41,20 +45,20 @@ El [informe de funciones adicionales](../../docs/informe-funciones-adicionales.m
 ## Requisitos funcionales
 
 - **RF-001.** CUANDO la API atienda una petición HTTP, EL SISTEMA registrará el volumen, resultado y distribución de duraciones por método y plantilla de ruta o categoría acotada equivalente. Las peticiones sin ruta reconocida tendrán una categoría fija, no la URL recibida.
-- **RF-002.** MIENTRAS el worker esté desplegado, EL SISTEMA permitirá observar la frescura del latido por instancia y, por clase controlada de trabajo en las colas incluidas según DA-1, el número elegible, la antigüedad del atraso y el número en curso. Distinguirá cola vacía, trabajos diferidos y ausencia de observación.
-- **RF-003.** CUANDO el worker termine un intento de trabajo de una clase incluida según DA-1, EL SISTEMA registrará su duración y distinguirá éxito, reintento y fallo terminal. Completar la fila o publicar en el stream no contará como entrega al destinatario; cuando un trabajo tenga resultado de entrega propio, lo observará por separado.
+- **RF-002.** MIENTRAS el worker esté desplegado, EL SISTEMA permitirá observar la frescura del latido por instancia y, por clase de trabajo, el número elegible, la antigüedad del atraso y el número en curso. Distinguirá cola vacía, trabajos diferidos y ausencia de observación. Las clases serán: outbox destinado al relay, correo de notificación, webhooks, correo de cuenta y limpieza privada.
+- **RF-003.** CUANDO el worker termine un intento de trabajo de una clase de RF-002, EL SISTEMA registrará su duración y distinguirá éxito, reintento y fallo terminal. Completar la fila o publicar en el stream no contará como entrega al destinatario; cuando un trabajo tenga resultado de entrega propio, lo observará por separado.
 - **RF-004.** CUANDO Socket.IO acepte, rechace o cierre una conexión, o el relay falle al leer el stream o emita `RESYNC`, EL SISTEMA registrará el resultado agregado por categoría fija y permitirá observar el número de conexiones activas. La emisión del servidor no se presentará como prueba de recepción por el navegador.
 - **RF-005.** CUANDO se compruebe la disponibilidad de PostgreSQL o Redis, EL SISTEMA registrará resultado y duración por dependencia y permitirá distinguir indisponibilidad, saturación del pool PostgreSQL y ausencia de datos, sin alterar la respuesta de readiness.
-- **RF-006.** MIENTRAS haya telemetría disponible, EL SISTEMA la ofrecerá únicamente al personal o al colector autorizado por el medio aprobado en DA-2, con unidades y significado documentados. Permitirá distinguir señales de cada instancia y obtener un agregado del despliegue sin contar una misma cola compartida por cada réplica.
-- **RF-007.** CUANDO se cumplan las condiciones y ventanas aprobadas para worker sin latido vigente, atraso persistente o fallos terminales de entrega, indisponibilidad de dependencias, degradación sostenida de HTTP o del relay, o pérdida de la propia señal, EL SISTEMA notificará al destino autorizado. Cada alerta identificará entorno, componente, condición y referencia de actuación, sin datos personales.
+- **RF-006.** MIENTRAS haya métricas disponibles, EL SISTEMA las ofrecerá en formato Prometheus por un endpoint interno protegido, accesible solo para el personal de Operación o el colector autorizados. Documentará sus unidades y significado, conservará los logs existentes y permitirá distinguir señales por instancia y agregar el despliegue sin contar una misma cola compartida por cada réplica.
+- **RF-007.** CUANDO se cumplan las condiciones de alerta para worker sin latido vigente, atraso persistente o fallos terminales de entrega, indisponibilidad de dependencias, degradación sostenida de HTTP o del relay, o pérdida de la propia señal, EL SISTEMA notificará al canal corporativo de incidencias gestionado por Operación mediante un transporte independiente del SMTP del producto. Las condiciones serán comunes, con umbrales y ventanas explícitos por entorno, calibrados con una línea base sin cambiar el criterio vigente de salud del worker. Cada alerta identificará entorno, componente, condición y referencia de actuación, sin datos personales.
 - **RF-008.** MIENTRAS persista una condición de alerta, EL SISTEMA agrupará sus repeticiones como una sola incidencia activa según la política aprobada. CUANDO la condición se recupere con datos válidos, EL SISTEMA comunicará su resolución; la falta de muestras no contará como recuperación.
 
 ## Requisitos no funcionales
 
 - **RNF-001 (privacidad y cardinalidad).** Usar solo dimensiones de catálogo acotado, como servicio, entorno, clase de trabajo y resultado. Métricas, nuevas salidas de telemetría y alertas no incluyen datos personales, IP, URL completa, parámetros, identificadores de usuario, organización, sesión, socket o evento, payloads, texto libre de excepciones, cookies, tokens ni secretos. Una instancia operativa solo se identifica si su etiqueta es de cardinalidad controlada.
-- **RNF-002 (aislamiento y mínimo privilegio).** La recolección no concede acceso a filas tenant ni amplía permisos de aplicación, no usa un rol con `BYPASSRLS` en API o worker y no añade rutas públicas de telemetría. La retención y el acceso a los agregados quedan bajo control de Operación según la decisión aprobada.
+- **RNF-002 (aislamiento y mínimo privilegio).** La recolección no concede acceso a filas tenant ni amplía permisos de aplicación, no usa un rol con `BYPASSRLS` en API o worker y no añade rutas públicas de telemetría. La retención y el acceso a los agregados quedan bajo control de Operación.
 - **RNF-003 (impacto acotado).** No añadir espera de red por recolección o entrega de alertas al camino de petición o del trabajo. La instrumentación y las consultas de muestreo tendrán límites verificables de coste; el plan fijará el presupuesto y cómo comparar latencia y carga con y sin instrumentación. Un consumidor caído no cambia los contratos de la API, el comportamiento del worker ni los checks de salud.
-- **RNF-004 (verificabilidad).** Comprobar con datos sintéticos los casos normal, vacío, fallo y recuperación, incluido un despliegue con varios procesos, el rechazo del acceso no autorizado y la ausencia de datos prohibidos en todas las salidas nuevas. Documentar qué señales dependen del colector y cómo comprobar la entrega de alertas sin usar cuentas o destinos productivos.
+- **RNF-004 (verificabilidad).** Proporcionar un overlay opcional de Compose para ensayar localmente la recolección con Prometheus, los paneles con Grafana y las reglas de alerta. La monitorización productiva será externa, a cargo de Operación; no se incorporará al Compose de producción. Comprobar con datos sintéticos los casos normal, vacío, fallo y recuperación, incluido un despliegue con varios procesos, el rechazo del acceso no autorizado y la ausencia de datos prohibidos en todas las salidas nuevas. Documentar qué señales dependen del colector y cómo comprobar la entrega de alertas sin usar cuentas o destinos productivos.
 
 ## Datos personales y privacidad
 
@@ -71,7 +75,7 @@ No aplica el tratamiento de datos personales a la telemetría nueva. Los agregad
 ## Fuera de alcance
 
 - Adaptador Redis de Socket.IO, cambios de transporte o garantías de entrega, y la prueba integral de carga con proxy real que el informe mantiene como deudas separadas.
-- Trazas distribuidas con contexto de usuario, analítica de producto, paneles para organizaciones, reescritura general de logs y remediación automática.
+- Trazas distribuidas con contexto de usuario, analítica de producto, paneles para organizaciones, reescritura general de logs, monitorización de purgas periódicas y remediación automática.
 - Cambiar los contratos existentes de salud, las reglas de reintento o la sonda de desarrollo para que escriba en producción.
 
 ## Criterios de finalización
@@ -79,12 +83,8 @@ No aplica el tratamiento de datos personales a la telemetría nueva. Los agregad
 1. Operación puede diferenciar con evidencia una cola vacía de un atraso, un bucle detenido de una dependencia caída y un fallo de relay de una API no disponible.
 2. Un ensayo aislado con varios procesos comprueba agregación, reinicio, falta de datos, apertura y recuperación de alertas; el canal de prueba recibe un aviso no duplicado durante una misma incidencia.
 3. Los consumidores no autorizados no obtienen señales y la comprobación de privacidad cubre plantillas, etiquetas y mensajes de alerta.
-4. El runbook documenta significado de señales, condiciones iniciales, destinos y respuesta esperada; se verifica el coste de recolección y que no cambien los contratos ni los checks existentes.
+4. El runbook documenta el overlay local opcional, significado de señales, umbrales y ventanas por entorno, destino de alertas y respuesta esperada; se verifica el coste de recolección y que no cambien los contratos ni los checks existentes.
 
 ## Dudas abiertas
 
-- **DA-1 — Cobertura de trabajos.** (a) Outbox, separando relay, correos de notificación y webhooks; (b) lo anterior más correo de cuenta y limpieza privada, en categorías separadas; (c) lo anterior más purgas periódicas y su duración/frescura. **Recomendación: (b)**, porque un worker con latido sano puede fallar solo en un bucle separado.
-- **DA-2 — Formato y exposición.** (a) Métricas en formato Prometheus por endpoint interno protegido, conservando los logs actuales; (b) solo logs operativos estructurados y agregación externa; (c) envío de métricas agregadas a un colector autorizado, sin endpoint de lectura en la aplicación. **Recomendación: (a)**, por permitir comprobar frescura, recuentos y distribuciones sin exponerlos al ingreso público.
-- **DA-3 — Entrega de alertas.** (a) Correo a una lista de guardia de Operación; (b) un canal corporativo de incidencias gestionado por Operación; (c) plataforma de guardia con escalado y acuse. **Recomendación: (b)** si existe, con transporte independiente del SMTP del producto para que un fallo de correo no oculte su propia alerta.
-- **DA-4 — Alcance del stack.** (a) No incluir Prometheus/Grafana en Compose; integrar con monitorización externa; (b) ofrecer un overlay local opcional para ensayar recolección, paneles y reglas, con operación productiva externa; (c) incluir Prometheus, Grafana y el gestor de alertas también en el Compose de producción. **Recomendación: (b)**, para reproducir las pruebas sin acoplar el despliegue productivo a un stack nuevo.
-- **DA-5 — Políticas iniciales de alerta.** (a) Umbrales y ventanas fijos iguales en todos los entornos; (b) condiciones comunes y umbrales explícitos por entorno, calibrados con una línea base; (c) alertas adaptativas según históricos. **Recomendación: (b)**, manteniendo el criterio de salud vigente del worker y ajustando las ventanas de aviso sin cambiarlo.
+Ninguna.
