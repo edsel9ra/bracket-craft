@@ -98,17 +98,31 @@ puertos ni reenvíes el bearer desde un proxy público.
 
 | Imagen | Release | SHA-256 del manifiesto |
 |---|---|---|
-| `quay.io/prometheus/prometheus` | v3.11.3 | `c0b857aead0d5793aa566adb8f49a9983d6f6031652098759d521a330cfa050f` |
-| `quay.io/prometheus/alertmanager` | v0.32.0 | `58e117eabccebbff04e6643a3432d6315a2cc3a8c24ab5849bc628886bf08857` |
-| `quay.io/prometheus/blackbox-exporter` | v0.28.0 | `e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc` |
-| `grafana/grafana` | 12.4.3 | `2e986801428cd689c2358605289c90ab37d2b39e24808874971f54c99bcdc412` |
+| `quay.io/prometheus/prometheus` | v3.16.0 | `9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd` |
+| `quay.io/prometheus/alertmanager` | v0.35.1 | `03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09` |
+| `quay.io/prometheus/blackbox-exporter` | v0.29.1 | `ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13` |
+| `grafana/grafana` | 13.3.2-ubuntu | `968928c8bc1fa005af703eb608676b5942241a7139848d981086ea83ed96e3c1` |
 | `mirror.gcr.io/library/python` | 3.14.10-alpine3.24 | `5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67` |
 
-Trivy de filesystem no encontró vulnerabilidades corregibles HIGH/CRITICAL
-en los manifiestos del repo. **El escaneo de las cinco imágenes sí encontró
-HIGH corregibles y CRITICAL en Grafana y blackbox.** No autoriza su promoción;
-mantener el ensayo aislado y revisar versiones corregidas antes de reutilizar
-estos artefactos. El escaneo se hizo en Linux/amd64.
+Trivy 0.69.3 (Linux/amd64, base del 2026-12-04) no detectó CRITICAL
+ni hallazgos HIGH/CRITICAL sin una versión corregida del componente.
+No obstante, estas imágenes estables todavía no incorporan todas las
+correcciones publicadas. Python 3.14.10 sigue siendo la última versión estable
+de la serie 3.14; las variantes oficiales Alpine 3.23 y 3.24 dieron los
+mismos hallazgos. Se eligió Grafana Ubuntu porque registró 16 HIGH, frente
+a 23 de la imagen Alpine de la misma versión.
+
+| Imagen | HIGH corregibles (por paquete o binario) | Identificadores pendientes |
+|---|---:|---|
+| Prometheus | 2 | CVE-2026-78661 |
+| Alertmanager | 2 | CVE-2026-78661 |
+| Blackbox exporter | 1 | CVE-2026-78661 |
+| Grafana | 16 | CVE-2026-111943, CVE-2026-137181, CVE-2026-21728, CVE-2026-28377, CVE-2026-78661, CVE-2026-78667, CVE-2026-78669, CVE-2026-97031 |
+| Python (receptor) | 12 | CVE-2025-47273, CVE-2026-107494, CVE-2026-114613, CVE-2026-124709, CVE-2026-140044, CVE-2026-97687, CVE-2026-97689, GHSA-6v7p-g79w-8964 |
+
+**El objetivo de cero HIGH/CRITICAL corregibles sigue pendiente.**
+No promuevas las imágenes: vuelve a escanear las publicaciones de los
+proveedores antes de reutilizarlas fuera del ensayo aislado.
 
 ## Respuesta a alertas
 

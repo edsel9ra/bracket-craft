@@ -50,7 +50,7 @@ services:
 
   prometheus:
     <<: *monitor
-    image: quay.io/prometheus/prometheus:v3.11.3@sha256:c0b857aead0d5793aa566adb8f49a9983d6f6031652098759d521a330cfa050f
+    image: quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd
     command: [/bin/prometheus, --config.file=/etc/observability/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=1d]
     volumes:
       - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
@@ -65,7 +65,7 @@ services:
 
   blackbox:
     <<: *monitor
-    image: quay.io/prometheus/blackbox-exporter:v0.28.0@sha256:e753ff9f3fc458d02cca5eddab5a77e1c175eee484a8925ac7d524f04366c2fc
+    image: quay.io/prometheus/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
     command: [/bin/blackbox_exporter, --config.file=/etc/observability/blackbox.yml]
     volumes:
       - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
@@ -74,7 +74,7 @@ services:
 
   alertmanager:
     <<: *monitor
-    image: quay.io/prometheus/alertmanager:v0.32.0@sha256:58e117eabccebbff04e6643a3432d6315a2cc3a8c24ab5849bc628886bf08857
+    image: quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09
     command: [/bin/alertmanager, --config.file=/etc/observability/alertmanager.yml, --storage.path=/alertmanager, --cluster.listen-address=]
     volumes:
       - ./infra/observability/local-only.sh:/opt/local-only.sh:ro
@@ -100,7 +100,7 @@ services:
 
   grafana:
     <<: *monitor
-    image: grafana/grafana:12.4.3@sha256:2e986801428cd689c2358605289c90ab37d2b39e24808874971f54c99bcdc412
+    image: grafana/grafana:13.3.2-ubuntu@sha256:968928c8bc1fa005af703eb608676b5942241a7139848d981086ea83ed96e3c1
     command: [/run.sh]
     environment:
       <<: *local-env
