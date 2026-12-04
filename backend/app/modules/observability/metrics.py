@@ -1,4 +1,6 @@
-from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+from os import environ
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest, multiprocess
 
 RESYNC_REASONS = frozenset({"JOIN", "STREAM_TRIMMED", "REDIS_RESET", "RELAY_START"})
 
@@ -51,4 +53,9 @@ class Metrics:
             self.relay_resync.labels(reason if reason in RESYNC_REASONS else "other", result).inc()
 
     def render(self) -> bytes:
-        return generate_latest(self.registry)
+        path = environ.get("PROMETHEUS_MULTIPROC_DIR")
+        if not path:
+            return generate_latest(self.registry)
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry, path=path)
+        return generate_latest(registry)

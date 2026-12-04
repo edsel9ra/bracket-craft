@@ -78,6 +78,7 @@ from app.modules.organization_audit.router import router as organization_audit_r
 from app.modules.notifications.router import router as notifications_router
 from app.modules.observability.http import MetricsHTTPMiddleware
 from app.modules.observability.metrics import Metrics
+from app.modules.observability.router import metrics_router
 from app.modules.webhooks.router import router as webhooks_router
 from app.modules.exports.router import router as exports_router
 from app.modules.tournament_roles.router import router as tournament_roles_router
@@ -1155,6 +1156,7 @@ api.include_router(sanction_appeals_router, prefix="/api/v1")
 api.include_router(crests_router, prefix="/api/v1")
 api.include_router(organization_audit_router, prefix="/api/v1")
 api.include_router(notifications_router, prefix="/api/v1")
+api.include_router(metrics_router(lambda: metrics))
 api.include_router(webhooks_router, prefix="/api/v1")
 api.include_router(exports_router, prefix="/api/v1")
 api.include_router(tournament_roles_router, prefix="/api/v1")

@@ -1165,6 +1165,8 @@ Los límites de esta sección son constantes del backend: no hay variables de en
 
 Guía operativa del [proxy y tiempo real en producción](docs/despliegue-proxy-tiempo-real.md).
 
+El bloque A de [observabilidad (060)](specs/060-observabilidad/spec.md) mide HTTP, readiness y Socket.IO sin cambiar los healthchecks. `GET /internal/metrics` está desactivado por defecto. Para ensayarlo, habilita `OBSERVABILITY_ENABLED=true` en el proceso API y monta un archivo de solo lectura en `OBSERVABILITY_TOKEN_FILE` con un token URL-safe dedicado (32–512 caracteres alfanuméricos, guion o guion bajo). El colector presenta el token como bearer por una red privada; en producción, usa HTTPS y bloquea `/internal/` en el proxy público, incluso cuando llegue un token válido. No reutilices credenciales de aplicación. Compose de producción usa el lanzador multiproceso de la API, que retira las conexiones de procesos muertos. El overlay y las alertas no forman parte de este bloque.
+
 Los errores bajo los campos se renderizan mediante `FormField` y `FieldError`.
 Los componentes de `components/ui` usados sin prefijo `Ui` se importan
 explícitamente; el guardián `frontend/tests/ui-component-imports.test.ts`
