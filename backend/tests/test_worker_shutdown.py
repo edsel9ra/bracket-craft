@@ -2,6 +2,8 @@ import asyncio
 import signal
 from unittest.mock import AsyncMock, Mock
 
+import pytest
+
 from app.workers import outbox
 
 
@@ -72,3 +74,40 @@ async def test_shutdown_waits_for_running_webhook_before_closing_client(monkeypa
         await asyncio.wait_for(worker, timeout=2)
     outbox.dispatch_webhook_deliveries.assert_awaited_once()
     client.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize("active_purge", [
+    "purge_once",
+    "purge_account_recovery_once",
+    "purge_webhook_deliveries_once",
+])
+@pytest.mark.parametrize("fails", [False, True])
+async def test_shutdown_skips_remaining_periodic_purges(monkeypatch, active_purge, fails):
+    stopping = asyncio.Event()
+    purges_started = []
+    purges = (
+        "purge_once",
+        "purge_account_recovery_once",
+        "purge_webhook_deliveries_once",
+        "purge_privacy_secrets",
+    )
+
+    def track_purge(name):
+        async def purge(*_args):
+            purges_started.append(name)
+            if name == active_purge:
+                asyncio.get_running_loop().call_soon(stopping.set)
+                await asyncio.sleep(0)
+                if fails:
+                    raise RuntimeError("purge unavailable")
+
+        return purge
+
+    for name in purges:
+        monkeypatch.setattr(outbox, name, track_purge(name))
+    monkeypatch.setattr(outbox, "process_once", AsyncMock())
+    monkeypatch.setattr(outbox, "publish_heartbeat", Mock())
+
+    await asyncio.wait_for(outbox._run_loop(AsyncMock(), stopping), timeout=2)
+
+    assert purges_started == list(purges[:purges.index(active_purge) + 1])

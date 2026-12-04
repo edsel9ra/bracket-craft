@@ -236,7 +236,7 @@ $COMPOSE up -d api worker
 - `--no-deps` evita que el one-off dispare `db-migrate` con el target por defecto y aplique la 018 antes de tiempo.
 - Reversión del despliegue 017/018: entre 017 y 018, corregir y reintentar el backfill (la app antigua no puede escribir la fecha); después de 018, solo *forward-fix* con una migración nueva. Las copias anteriores a 017 pueden contener fechas en claro; no restaurarlas sobre el servicio activo.
 - [Rotación de `PLAYER_DATA_KEY` (059)](docs/rotacion-clave-datos-jugador.md): inventario y restauración aislada, ventana con ingreso cerrado y escritores detenidos, `rotate` y `verify` como one-offs administrativos, runtime con una sola clave; sin migración ni ampliación de permisos para `bracket_app`.
-- **Parada del worker:** con SIGTERM deja de reclamar trabajos y espera los que ya inició. Para la 059, verificar el drenaje y usar `stop -t 60 worker`; si Compose fuerza SIGKILL, no iniciar el corte.
+- **Parada del worker:** con SIGTERM deja de reclamar trabajos y espera los que ya inició. Si hay una purga periódica en curso, no arranca las siguientes. Para la 059, verificar el drenaje y usar `stop -t 60 worker`; si Compose fuerza SIGKILL, no iniciar el corte.
 
 ### Migración 019 (runbook)
 

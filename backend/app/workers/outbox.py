@@ -322,19 +322,26 @@ async def _run_loop(redis: Redis, stopping: asyncio.Event | None = None) -> None
                 await purge_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga periódica")
+            if stopping.is_set():
+                break
             try:
                 await purge_account_recovery_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga de recuperación de contraseña")
+            if stopping.is_set():
+                break
             try:
                 await purge_webhook_deliveries_once(datetime.now(timezone.utc))
             except Exception:
                 logger.exception("No se pudo completar la purga de entregas de webhooks")
+            if stopping.is_set():
+                break
             try:
                 await purge_privacy_secrets()
             except Exception:
                 logger.error("No se pudo completar la purga de expedientes privados")
-        await asyncio.sleep(1)
+        if not stopping.is_set():
+            await asyncio.sleep(1)
 
 
 async def _run_privacy_loop(stopping: asyncio.Event) -> None:
