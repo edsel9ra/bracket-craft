@@ -1,6 +1,6 @@
 # Plan — Spec 059: Rotación de la clave de datos de jugador
 
-Fecha: 2026-12-03. Estado: pendiente de aprobación. La spec 059 se aprobó el 2026-12-03. Las decisiones de este plan no amplían el alcance a TOTP ni a webhooks.
+Fecha: 2026-12-03. Estado: aprobado el 2026-12-03 («Apruebo el plan y las tareas»). La spec 059 se aprobó el 2026-12-03. Las decisiones de este plan no amplían el alcance a TOTP ni a webhooks.
 
 ## 1. Alcance y bloques
 

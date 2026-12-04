@@ -1,6 +1,6 @@
 # Tareas — Spec 059: Rotación de la clave de datos de jugador
 
-Estado: pendientes de aprobación junto con el [plan](plan.md). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar la evidencia antes de marcar. Los archivos de prueba nuevos se introducen en la tarea indicada. Usar PostgreSQL 17 y datos ficticios bajo control local; no ejecutar pruebas de escritura contra producción ni bases compartidas.
+Estado: aprobadas el 2026-12-03 («Apruebo el plan y las tareas»), junto con el [plan](plan.md). Ejecutar en orden, una tarea cada vez, en tramos de 20–30 min; registrar la evidencia antes de marcar. Los archivos de prueba nuevos se introducen en la tarea indicada. Usar PostgreSQL 17 y datos ficticios bajo control local; no ejecutar pruebas de escritura contra producción ni bases compartidas.
 
 ## Bloque A — CLI, BD y verificación
 
