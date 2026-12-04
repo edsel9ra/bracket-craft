@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     observability_enabled: bool = False
     observability_token_file: Path | None = None
+    observability_listen_host: str = "127.0.0.1"
+    observability_listen_port: int = Field(default=9100, ge=1, le=65535)
     cors_allowed_origins: str = "http://localhost:3000"
     google_client_id: str | None = None
     google_client_secret: str | None = None

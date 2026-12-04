@@ -50,6 +50,8 @@ async def deliver_webhook(
     resolve: TargetResolver = resolve_target,
     now: Callable[[], float] = time.time,
     timeout: float = REQUEST_TIMEOUT_SECONDS,
+    on_accepted: Callable[[], None] | None = None,
+    on_discarded: Callable[[], None] | None = None,
 ) -> str:
     """Hace un intento y devuelve el estado de la entrega (``discarded`` si ya no procede)."""
 
@@ -60,7 +62,10 @@ async def deliver_webhook(
         )).scalar_one()
     if target is None:
         async with db.begin():
-            await db.execute(text("SELECT complete_outbox_event(:id)"), {"id": event_id})
+            completion = await db.execute(text("SELECT complete_outbox_event(:id)"), {"id": event_id})
+            changed = completion.scalar_one() if on_discarded is not None else False
+        if changed and on_discarded is not None:
+            on_discarded()
         return "discarded"
 
     parts = urlsplit(target["url"])
@@ -90,4 +95,6 @@ async def deliver_webhook(
     except (TimeoutError, httpx.HTTPError, OSError) as error:
         logger.warning("Entrega de webhook %s fallida: %s", event_id, type(error).__name__)
     outcome = "delivered" if status_code is not None and 200 <= status_code < 300 else "failed"
+    if outcome == "delivered" and on_accepted is not None:
+        on_accepted()
     return await _record(db, event_id, outcome, status_code)

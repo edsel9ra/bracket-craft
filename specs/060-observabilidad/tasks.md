@@ -17,14 +17,18 @@ Estado: aprobadas el 2026-12-04 («Apruebo el plan y las tareas»), junto con el
 
 ## Bloque B — Worker y colas
 
-- [ ] **T4. Añadir la fotografía SQL agregada y los resultados de transición necesarios.** RF-002–003, RF-006, RNF-002.
+- [x] **T4. Añadir la fotografía SQL agregada y los resultados de transición necesarios.** RF-002–003, RF-006, RNF-002.
   - Hecho cuando: desde raíz, `sh -n infra/postgres/migrate.sh`; desde backend, `RUN_DATABASE_TESTS=1 pytest -q tests/test_observability_queue_snapshot.py` con PostgreSQL 17 y URLs locales acredita instalación limpia e incremental, dos tenants, cero acceso a filas o funciones no autorizadas, códigos acotados sin cambios en la reclamación y distinción entre atraso, diferidos y leases.
-- [ ] **T5. Medir intentos y efectos de outbox, correo de notificación y webhooks.** RF-003, RNF-001, RNF-003.
+  - Evidencia: rojo `3 failed in 4.39s` (no existían la función ni el rol); verde `4 passed in 6.40s`, incluidos los códigos de transición contrastados con los estados de BD. Revalidación conjunta T4/T7: `8 passed in 5.92s`, con objeto aún referenciado excluido. `MIGRATION_TARGET`: 078 → 079 → 078 conserva la 079.
+- [x] **T5. Medir intentos y efectos de outbox, correo de notificación y webhooks.** RF-003, RNF-001, RNF-003.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_outbox.py tests/test_outbox_worker.py tests/test_webhook_delivery.py` cubre éxito, reintentos, terminal, commit incierto y webhook procesado sin entregar. La clasificación separa los envíos de correo en el bucle de outbox de lo publicado al stream.
-- [ ] **T6. Instrumentar correo de cuenta, limpieza privada y latido.** RF-002–003, RF-006, RNF-001, RNF-003.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability.worker'`; verde con las regresiones PostgreSQL `46 passed in 45.80s`.
+- [x] **T6. Instrumentar correo de cuenta, limpieza privada y latido.** RF-002–003, RF-006, RNF-001, RNF-003.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_worker.py tests/test_account_email_worker.py tests/test_personal_data_worker.py tests/test_worker_heartbeat.py tests/test_worker_shutdown.py` distingue envío de finalización técnica, aplazamiento de limpieza, latido vigente/vencido/ausente y cierre sin nuevos trabajos. Listener privado sin acceso desde el ingreso público.
-- [ ] **T7. Publicar la fotografía acotada sin duplicar colas.** RF-002, RF-006, RNF-003–004.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability.listener'`; verde con regresiones del worker, cuenta, webhooks y endpoint: `101 passed, 4 warnings in 48.89s`. Listeners en loopback, bearer 200, anónimo y query 404; falta comprobar el ingreso público real.
+- [x] **T7. Publicar la fotografía acotada sin duplicar colas.** RF-002, RF-006, RNF-003–004.
   - Hecho cuando: `cd backend && pytest -q tests/test_observability_sampler.py` cubre cero válido, timeout, dato caducado y recuperación; un ensayo con dos workers y un muestreador muestra el mismo total compartido sin sumarlo dos veces y mantiene el trabajo activo de limpieza separado de su foto SQL.
+  - Evidencia: rojo `ModuleNotFoundError: No module named 'app.modules.observability.sampler'`; verde con T4: `8 passed in 5.92s`. PostgreSQL real confirmó transacción de lectura y cancelación SQLSTATE 57014 a 250 ms. En el ensayo de listeners con dos workers (trabajos simulados) y un muestreador PostgreSQL real, solo el muestreador expuso las 15 series de cola; los tres procesos salieron con código 0 tras SIGTERM.
 
 ## Bloque C — Monitorización y validación
 

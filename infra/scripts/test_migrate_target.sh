@@ -273,4 +273,19 @@ fi
 grep -q "checksum" "$WORK_DIR/out-checksum.log" ||
     fail "el fallo por checksum alterado debe informar el motivo"
 
+info "Caso 4: aplicar 079 incrementalmente desde 078 y conservarla al volver al target anterior"
+
+DB4="bc_target_${RUN_ID}_4"
+create_database "$DB4"
+initialize_database "$DB4"
+run_migrate "$DB4" "$SOURCE_MIGRATIONS" 078 >/dev/null
+assert_applied "$DB4" 078
+assert_not_applied "$DB4" 079
+run_migrate "$DB4" "$SOURCE_MIGRATIONS" 079 >/dev/null
+assert_applied "$DB4" 079
+run_migrate "$DB4" "$SOURCE_MIGRATIONS" 078 >/dev/null
+assert_applied "$DB4" 079
+[ "$(psql_db "$DB4" -tA -c "SET ROLE bracket_observability_sampler; SELECT count(*) FROM public.observability_queue_snapshot();")" = "5" ] ||
+    fail "la función de agregados no está disponible para el muestreador"
+
 printf '\nOK: todas las pruebas de MIGRATION_TARGET pasaron\n'
